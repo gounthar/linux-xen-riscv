@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: GPL-2.0 */
 #include <linux/linkage.h>
 #include <asm/assembler.h>
+#include <asm/csr.h>
 #include <xen/interface/xen.h>
 EXPORT_SYMBOL_GPL(HYPERVISOR_event_channel_op);
 EXPORT_SYMBOL_GPL(HYPERVISOR_grant_table_op);
@@ -57,10 +58,20 @@ HYPERCALL2(multicall);
 HYPERCALL2(vm_assist);
 HYPERCALL3(dm_op);
 
+/*
+ * The arguments come from user space through privcmd, so Xen has to be able
+ * to read and write user memory while it handles the call: set sstatus.SUM
+ * for the duration, as x86 does with stac/clac and arm64 with
+ * uaccess_ttbr0_enable/disable.
+ */
 SYM_FUNC_START(privcmd_call)
     mv a6, a0
     li a7, SBI_ECALL
-    li a0, 0;
+    li a0, 0
+    li t0, SR_SUM
+    csrs CSR_STATUS, t0
     ecall
+    li t0, SR_SUM
+    csrc CSR_STATUS, t0
     ret
 SYM_FUNC_END(privcmd_call);
