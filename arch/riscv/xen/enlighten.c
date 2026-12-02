@@ -157,9 +157,10 @@ static irqreturn_t xen_riscv_callback(int irq, void *arg)
 	 * "Interrupt filtering and virtual interrupts for VS level"): clear it
 	 * here, without a trap. Clear it before the scan: an event that
 	 * arrives during the scan is either picked up by it or raises the bit
-	 * again.
+	 * again. Read and write rather than csr_clear(): on the SpacemiT K3 a
+	 * csrrc on sip also clears a pending SSIP, which loses an IPI.
 	 */
-	csr_clear(CSR_IP, xen_events_ip_bit);
+	csr_write(CSR_IP, csr_read(CSR_IP) & ~xen_events_ip_bit);
 	xen_evtchn_do_upcall();
 	return IRQ_HANDLED;
 }

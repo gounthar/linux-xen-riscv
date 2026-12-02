@@ -24,7 +24,12 @@ static void sbi_ipi_handle(struct irq_desc *desc)
 
 	chained_irq_enter(chip, desc);
 
-	csr_clear(CSR_IP, IE_SIE);
+	/*
+	 * Not csr_clear(): on the SpacemiT K3 under Xen, a csrrc on the
+	 * guest's sip also clears the other pending writable bits, here
+	 * the Xen event channel upcall. A plain read and write keeps them.
+	 */
+	csr_write(CSR_IP, csr_read(CSR_IP) & ~IE_SIE);
 	ipi_mux_process();
 
 	chained_irq_exit(chip, desc);
