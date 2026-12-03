@@ -56,7 +56,27 @@ HYPERCALL3(vcpu_op);
 HYPERCALL1(platform_op_raw);
 HYPERCALL2(multicall);
 HYPERCALL2(vm_assist);
-HYPERCALL3(dm_op);
+
+/*
+ * privcmd's IOCTL_PRIVCMD_DM_OP passes buffers that live in the calling
+ * process straight to this call, not through privcmd_call(), so it needs
+ * sstatus.SUM too: x86 wraps HYPERVISOR_dm_op in stac/clac and arm64 gives
+ * it its own uaccess_ttbr0_enable/disable stub for the same reason.
+ */
+SYM_FUNC_START(HYPERVISOR_dm_op)
+    li a6, __HYPERVISOR_dm_op
+    li a7, SBI_ECALL
+    mv a3, a2
+    mv a2, a1
+    mv a1, a0
+    li a0, 0
+    li t0, SR_SUM
+    csrs CSR_STATUS, t0
+    ecall
+    li t0, SR_SUM
+    csrc CSR_STATUS, t0
+    ret
+SYM_FUNC_END(HYPERVISOR_dm_op)
 
 /*
  * The arguments come from user space through privcmd, so Xen has to be able
