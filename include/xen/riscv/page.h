@@ -55,12 +55,20 @@ static inline unsigned long gfn_to_pfn(unsigned long gfn)
 /* Pseudo-physical <-> BUS conversion */
 static inline unsigned long pfn_to_bfn(unsigned long pfn)
 {
-	return 0;
+	unsigned long mfn;
+
+	if (phys_to_mach.rb_node != NULL) {
+		mfn = __pfn_to_mfn(pfn);
+		if (mfn != INVALID_P2M_ENTRY)
+			return mfn;
+	}
+
+	return pfn;
 }
 
 static inline unsigned long bfn_to_pfn(unsigned long bfn)
 {
-	return 0;
+	return bfn;
 }
 
 #define bfn_to_local_pfn(bfn)	bfn_to_pfn(bfn)
@@ -96,7 +104,7 @@ bool __set_phys_to_machine_multi(unsigned long pfn, unsigned long mfn,
 
 static inline bool set_phys_to_machine(unsigned long pfn, unsigned long mfn)
 {
-	return 0;
+	return __set_phys_to_machine(pfn, mfn);
 }
 
 bool xen_arch_need_swiotlb(struct device *dev,
