@@ -179,7 +179,7 @@ config XEN_GRANT_DMA_ALLOC
 config SWIOTLB_XEN
 	def_bool y
 	depends on ARCH_HAS_DMA_OPS
-	depends on XEN_PV || ARM || ARM64
+	depends on XEN_PV || ARM || ARM64 || (RISCV && RISCV_DMA_NONCOHERENT)
 	select SWIOTLB
 
 config XEN_PCI_STUB
