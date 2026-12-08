@@ -751,6 +751,18 @@ static int spacemit_rproc_probe(struct platform_device *pdev)
 #endif /* CONFIG_HIBERNATION */
 	}
 
+	/*
+	 * The RCPU reaches its vring and buffer carveouts above 4 GiB. Left at
+	 * the 32-bit default, the mask is inherited by the rproc-virtio device
+	 * and any DMA API mapping of those buffers fails (virtio uses the DMA
+	 * API under Xen).
+	 */
+	ret = dma_set_mask_and_coherent(dev, DMA_BIT_MASK(64));
+	if (ret) {
+		dev_err(dev, "failed to set the DMA mask: %d\n", ret);
+		goto err_hiber;
+	}
+
 	ret = rproc_of_parse_firmware(dev, 0, &fw_name);
 	if (ret < 0 && ret != -EINVAL)
 		goto err_hiber;
