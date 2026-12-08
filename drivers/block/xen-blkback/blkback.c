@@ -817,7 +817,8 @@ again:
 	}
 
 	if (segs_to_map)
-		ret = gnttab_map_refs(map, NULL, pages_to_gnt, segs_to_map);
+		ret = gnttab_map_refs_gfp(map, NULL, pages_to_gnt,
+					  segs_to_map, GFP_NOIO);
 
 	/*
 	 * Now swizzle the MFN in our domain with the MFN from the other domain

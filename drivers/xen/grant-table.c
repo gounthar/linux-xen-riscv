@@ -1242,9 +1242,15 @@ void gnttab_foreach_grant(struct page **pages,
 	}
 }
 
-int gnttab_map_refs(struct gnttab_map_grant_ref *map_ops,
-		    struct gnttab_map_grant_ref *kmap_ops,
-		    struct page **pages, unsigned int count)
+/*
+ * Map grants and record them in the p2m. On architectures that track
+ * foreign mappings in an allocated structure (arm, riscv), @gfp is used
+ * for that allocation: a caller that may sleep should pass GFP_KERNEL or
+ * GFP_NOIO, so the allocation can reclaim instead of failing the map.
+ */
+int gnttab_map_refs_gfp(struct gnttab_map_grant_ref *map_ops,
+			struct gnttab_map_grant_ref *kmap_ops,
+			struct page **pages, unsigned int count, gfp_t gfp)
 {
 	int i, ret;
 
@@ -1283,7 +1289,17 @@ int gnttab_map_refs(struct gnttab_map_grant_ref *map_ops,
 		}
 	}
 
-	return set_foreign_p2m_mapping(map_ops, kmap_ops, pages, count);
+	return set_foreign_p2m_mapping(map_ops, kmap_ops, pages, count, gfp);
+}
+EXPORT_SYMBOL_GPL(gnttab_map_refs_gfp);
+
+/* For callers that may run in atomic context, such as netback's NAPI poll. */
+int gnttab_map_refs(struct gnttab_map_grant_ref *map_ops,
+		    struct gnttab_map_grant_ref *kmap_ops,
+		    struct page **pages, unsigned int count)
+{
+	return gnttab_map_refs_gfp(map_ops, kmap_ops, pages, count,
+				   GFP_NOWAIT);
 }
 EXPORT_SYMBOL_GPL(gnttab_map_refs);
 
