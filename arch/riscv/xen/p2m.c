@@ -88,9 +88,12 @@ unsigned long __pfn_to_mfn(unsigned long pfn)
 }
 EXPORT_SYMBOL_GPL(__pfn_to_mfn);
 
+static bool p2m_set_multi_gfp(unsigned long pfn, unsigned long mfn,
+			      unsigned long nr_pages, gfp_t gfp);
+
 int set_foreign_p2m_mapping(struct gnttab_map_grant_ref *map_ops,
 			    struct gnttab_map_grant_ref *kmap_ops,
-			    struct page **pages, unsigned int count)
+			    struct page **pages, unsigned int count, gfp_t gfp)
 {
 	int i;
 
@@ -100,8 +103,9 @@ int set_foreign_p2m_mapping(struct gnttab_map_grant_ref *map_ops,
 
 		if (map_ops[i].status)
 			continue;
-		if (likely(set_phys_to_machine(map_ops[i].host_addr >> XEN_PAGE_SHIFT,
-				    map_ops[i].dev_bus_addr >> XEN_PAGE_SHIFT)))
+		if (likely(p2m_set_multi_gfp(map_ops[i].host_addr >> XEN_PAGE_SHIFT,
+				    map_ops[i].dev_bus_addr >> XEN_PAGE_SHIFT,
+				    1, gfp)))
 			continue;
 
 		/*
@@ -147,8 +151,8 @@ int clear_foreign_p2m_mapping(struct gnttab_unmap_grant_ref *unmap_ops,
 	return 0;
 }
 
-bool __set_phys_to_machine_multi(unsigned long pfn,
-		unsigned long mfn, unsigned long nr_pages)
+static bool p2m_set_multi_gfp(unsigned long pfn, unsigned long mfn,
+			      unsigned long nr_pages, gfp_t gfp)
 {
 	int rc;
 	unsigned long irqflags;
@@ -176,7 +180,7 @@ bool __set_phys_to_machine_multi(unsigned long pfn,
 		return true;
 	}
 
-	p2m_entry = kzalloc(sizeof(*p2m_entry), GFP_NOWAIT);
+	p2m_entry = kzalloc(sizeof(*p2m_entry), gfp);
 	if (!p2m_entry)
 		return false;
 
@@ -193,6 +197,12 @@ bool __set_phys_to_machine_multi(unsigned long pfn,
 	}
 	write_unlock_irqrestore(&p2m_lock, irqflags);
 	return true;
+}
+
+bool __set_phys_to_machine_multi(unsigned long pfn,
+		unsigned long mfn, unsigned long nr_pages)
+{
+	return p2m_set_multi_gfp(pfn, mfn, nr_pages, GFP_NOWAIT);
 }
 EXPORT_SYMBOL_GPL(__set_phys_to_machine_multi);
 
