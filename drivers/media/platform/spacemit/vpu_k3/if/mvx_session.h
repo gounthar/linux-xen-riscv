@@ -239,6 +239,7 @@ struct mvx_session {
 	struct mvx_mmu mmu;
 	struct mvx_fw fw;
 	struct mvx_fw_bin *fw_bin;
+	bool eos_pending;			 /**< EOS requested while the firmware was still loading */
 	struct mvx_fw_event fw_event;
 	enum mvx_fw_state fw_state;
 	wait_queue_head_t waitq;

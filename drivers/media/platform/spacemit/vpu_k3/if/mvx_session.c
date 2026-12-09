@@ -1503,6 +1503,13 @@ static void fw_bin_ready(struct mvx_fw_bin *bin, void *arg, bool same_thread)
 	if (ret != 0)
 		goto unregister_csession;
 
+	if (session->eos_pending) {
+		session->eos_pending = false;
+		ret = fw_eos(session);
+		if (ret != 0)
+			goto unregister_csession;
+	}
+
 	ret = mvx_session_put(session);
 	if (ret == 0 && lock_failed == 0)
 		mutex_unlock(session->isession.mutex);
@@ -1948,6 +1955,18 @@ int mvx_session_send_eos(struct mvx_session *session)
 	if (is_fw_loaded(session) != false)
 		return fw_eos(session);
 
+	/*
+	 * The firmware binary is still being loaded (mvx_session_streamon()
+	 * set fw_bin to -EINPROGRESS) and the bitstream queued so far has not
+	 * reached it. Returning an empty EOS buffer now would end the stream
+	 * before anything is decoded; let fw_bin_ready() send the EOS once the
+	 * queued buffers are in.
+	 */
+	if (session->fw_bin == ERR_PTR(-EINPROGRESS)) {
+		session->eos_pending = true;
+		return 0;
+	}
+
 	if (list_empty(&port->buffer_queue) != false) {
 		MVX_SESSION_WARN(session, "Unable to signal EOS. Output buffer queue empty.");
 		return 0;
@@ -2073,6 +2092,7 @@ int mvx_session_streamoff(struct mvx_session *session, enum mvx_direction dir)
 		port->flushed, port->is_flushing, port->isreallocting, port->isallocparam, force_stop);
 
 	port->stream_on = false;
+	session->eos_pending = false;
 
 	if (is_fw_loaded(session) != false) {
 		/*
