@@ -1963,7 +1963,8 @@ int mvx_session_qbuf(struct mvx_session *session, enum mvx_direction dir, struct
 	if (session->error != 0)
 		return session->error;
 
-	if (is_fw_loaded(session) == false || session->port[dir].is_flushing != false) {
+	if (is_fw_loaded(session) == false || session->port[dir].is_flushing != false ||
+	    session->port[dir].seq_flush != false) {
 		list_add_tail(&buf->head, &session->port[dir].buffer_queue);
 		return 0;
 	}
@@ -1977,6 +1978,26 @@ int mvx_session_qbuf(struct mvx_session *session, enum mvx_direction dir, struct
 		return ret;
 
 	return 0;
+}
+
+int mvx_session_resume_output(struct mvx_session *session)
+{
+	struct mvx_session_port *port = &session->port[MVX_DIR_OUTPUT];
+	int ret;
+
+	if (session->error != 0)
+		return session->error;
+
+	if (port->seq_flush == false || port->is_flushing != false || is_fw_loaded(session) == false)
+		return 0;
+
+	MVX_SESSION_INFO(session, "Resume output after the source change.");
+	port->seq_flush = false;
+	ret = queue_pending_buffers(session, MVX_DIR_OUTPUT);
+	if (ret != 0)
+		return ret;
+
+	return switch_in(session);
 }
 
 int mvx_session_send_eos(struct mvx_session *session)
@@ -2325,9 +2346,15 @@ static void handle_fw_message(struct mvx_session *session, struct mvx_fw_msg *ms
 	case MVX_FW_CODE_FLUSH: {
 		MVX_SESSION_INFO(session, "Firmware rsp: Flushed. dir=%d.", msg->flush.dir);
 		session->port[msg->flush.dir].is_flushing = false;
-		session->port[msg->flush.dir].seq_flush = false;
 		session->port[msg->flush.dir].flushed = true;
-		(void)queue_pending_buffers(session, msg->flush.dir);
+		/*
+		 * After a sequence flush, keep the frame buffers until the client
+		 * has seen the source change: it either restarts CAPTURE
+		 * (STREAMOFF returns them) or resumes with V4L2_DEC_CMD_START
+		 * (mvx_session_resume_output() queues them again).
+		 */
+		if (session->port[msg->flush.dir].seq_flush == false)
+			(void)queue_pending_buffers(session, msg->flush.dir);
 		break;
 	}
 	case MVX_FW_CODE_IDLE: {

@@ -1138,7 +1138,7 @@ int mvx_v4l2_vidioc_decoder_cmd(struct file *file, void *priv, struct v4l2_decod
 	case V4L2_DEC_CMD_START:
 		/*reset flag for v4l2 core, so that buffers can be queued normal.*/
 		vsession->port[1].vb2_queue.last_buffer_dequeued = false;
-		ret = 0;
+		ret = mvx_session_resume_output(&vsession->session);
 		break;
 	default:
 		MVX_SESSION_WARN(&vsession->session, "Unsupported command. cmd: %u.", cmd->cmd);

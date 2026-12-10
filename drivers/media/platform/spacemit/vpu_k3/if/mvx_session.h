@@ -432,6 +432,14 @@ int mvx_session_qbuf(struct mvx_session *session, enum mvx_direction dir, struct
  *
  * Return: 0 on success, else error code.
  */
+/**
+ * mvx_session_resume_output() - Queue the frame buffers kept by a sequence flush.
+ * @session:	Pointer to session.
+ *
+ * Return: 0 on success, else error code.
+ */
+int mvx_session_resume_output(struct mvx_session *session);
+
 int mvx_session_send_eos(struct mvx_session *session);
 
 /**
