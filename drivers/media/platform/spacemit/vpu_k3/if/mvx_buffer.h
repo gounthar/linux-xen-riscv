@@ -61,6 +61,9 @@ struct device;
  *              value should always match the size of the plane.
  * @offset:	Offset in bytes from begin of buffer to first bitstream data.
  * @afbc_width: AFBC width in superblocks.
+ * @base:	Byte offset of this plane inside the pages. Non-zero only for
+ *		the planes after the first of a contiguous buffer, which share
+ *		the pages of plane 0.
  */
 struct mvx_buffer_plane {
 	struct mvx_mmu_pages *pages;
@@ -68,6 +71,7 @@ struct mvx_buffer_plane {
 	unsigned int filled;
 	unsigned int offset;
 	unsigned int afbc_width;
+	unsigned int base;
 };
 
 struct mvx_buffer_general_encoder_stats {
@@ -157,6 +161,8 @@ struct mvx_buffer_general {
  * @crop_left:	Left crop in pixels.
  * @crop_top:	Top crop in pixels.
  * @nplanes:	Number of planes.
+ * @contig:	All planes live in the pages of plane 0, one after the
+ *		other (single-plane V4L2 NV12/NV21 on a multi-planar queue).
  * @planes:	Array or planes.
  */
 struct mvx_buffer {
@@ -172,6 +178,7 @@ struct mvx_buffer {
 	unsigned int crop_left;
 	unsigned int crop_top;
 	unsigned int nplanes;
+	bool contig;
 	struct mvx_buffer_plane planes[MVX_BUFFER_NPLANES];
 	struct mvx_buffer_general general;
 };

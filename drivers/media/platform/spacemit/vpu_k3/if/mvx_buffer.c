@@ -207,8 +207,20 @@ int mvx_buffer_construct(struct mvx_buffer *buf, struct device *dev, struct mvx_
 	buf->dir = dir;
 	buf->nplanes = nplanes;
 
+	/*
+	 * One SG table for a multi-plane format: the caller passes a single
+	 * buffer holding all planes back to back. The other planes share the
+	 * pages of plane 0; mvx_buffer_frame_set() places them with @base.
+	 */
+	buf->contig = nplanes > 1 && sgt[0] != NULL && sgt[1] == NULL;
+
 	for (i = 0; i < buf->nplanes; ++i) {
 		struct mvx_buffer_plane *plane = &buf->planes[i];
+
+		if (buf->contig && i > 0) {
+			plane->pages = buf->planes[0].pages;
+			continue;
+		}
 
 		if (sgt[i] == NULL)
 			break;
@@ -233,9 +245,12 @@ void mvx_buffer_destruct(struct mvx_buffer *buf)
 
 	mvx_buffer_unmap(buf);
 
-	for (i = 0; i < buf->nplanes; i++)
+	for (i = 0; i < buf->nplanes; i++) {
+		if (buf->contig && i > 0)
+			break;
 		if (buf->planes[i].pages != NULL)
 			mvx_mmu_free_pages(buf->planes[i].pages);
+	}
 }
 
 int mvx_buffer_map(struct mvx_buffer *buf, mvx_mmu_va begin, mvx_mmu_va end)
@@ -245,6 +260,9 @@ int mvx_buffer_map(struct mvx_buffer *buf, mvx_mmu_va begin, mvx_mmu_va end)
 
 	for (i = 0; i < buf->nplanes; i++) {
 		struct mvx_buffer_plane *plane = &buf->planes[i];
+
+		if (buf->contig && i > 0)
+			break;
 
 		if (plane->pages != NULL) {
 			ret = map_plane(buf, begin, end, i);
@@ -265,6 +283,9 @@ void mvx_buffer_unmap(struct mvx_buffer *buf)
 	for (i = 0; i < buf->nplanes; i++) {
 		struct mvx_buffer_plane *plane = &buf->planes[i];
 
+		if (buf->contig && i > 0)
+			break;
+
 		if ((plane->pages != NULL) && (plane->pages->va != 0))
 			mvx_mmu_unmap_pages(plane->pages);
 	}
@@ -283,12 +304,12 @@ int mvx_buffer_synch(struct mvx_buffer *buf, enum dma_data_direction dir)
 	for (i = 0; i < buf->nplanes; i++) {
 		struct mvx_buffer_plane *plane = &buf->planes[i];
 		/*calculate page offset of plane, follow as 'mvx_buffer_va' */
-		int page_off = (plane->offset + plane->pages->offset) >> PAGE_SHIFT;
+		int page_off = (plane->base + plane->offset + plane->pages->offset) >> PAGE_SHIFT;
 		/*calculate page end of plane if filled is valid */
 		int page_off_end = plane->pages->count;
 		if (plane->filled) {
-			page_off_end =
-				(plane->offset + plane->pages->offset + plane->filled + PAGE_SIZE - 1) >> PAGE_SHIFT;
+			page_off_end = (plane->base + plane->offset + plane->pages->offset + plane->filled +
+					PAGE_SIZE - 1) >> PAGE_SHIFT;
 		}
 		page_count = page_off_end - page_off;
 		if (page_count + page_off > plane->pages->count) {
@@ -346,7 +367,7 @@ size_t mvx_buffer_size(struct mvx_buffer *buf, unsigned int plane)
 	if (plane >= buf->nplanes || p->pages == NULL)
 		return 0;
 
-	return mvx_mmu_size_pages(p->pages);
+	return mvx_mmu_size_pages(p->pages) - p->base;
 }
 
 mvx_mmu_va mvx_buffer_va(struct mvx_buffer *buf, unsigned int plane)
@@ -356,7 +377,7 @@ mvx_mmu_va mvx_buffer_va(struct mvx_buffer *buf, unsigned int plane)
 	if (plane >= buf->nplanes || p->pages == NULL)
 		return 0;
 
-	return p->pages->va + p->pages->offset + p->offset;
+	return p->pages->va + p->pages->offset + p->base + p->offset;
 }
 
 int mvx_buffer_frame_dim(enum mvx_format format, unsigned int width, unsigned int height, uint8_t *nplanes,
@@ -409,6 +430,8 @@ int mvx_buffer_frame_set(struct mvx_buffer *buf, enum mvx_format format, unsigne
 		struct mvx_buffer_plane *plane = &buf->planes[i];
 
 		plane->stride = stride[i];
+		/* A contiguous buffer holds its planes back to back. */
+		plane->base = (buf->contig && i > 0) ? buf->planes[i - 1].base + size[i - 1] : 0;
 
 		if (buf->dir == MVX_DIR_OUTPUT) {
 			int ret;

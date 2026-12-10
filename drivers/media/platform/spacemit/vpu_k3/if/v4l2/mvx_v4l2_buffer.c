@@ -262,7 +262,7 @@ static int update_mvx_buffer(struct mvx_v4l2_buffer *vbuf)
 	int i;
 	int ret;
 
-	if (vb2->num_planes != mvx_buf->nplanes) {
+	if (vb2->num_planes != mvx_buf->nplanes && !(mvx_buf->contig && vb2->num_planes == 1)) {
 		MVX_LOG_PRINT(&mvx_log_if, MVX_LOG_WARNING,
 			      "VB2 and MVX buffers have different number of planes. vb2_planes=%u, mvx_planes=%u.",
 			      vb2->num_planes, mvx_buf->nplanes);
@@ -309,6 +309,20 @@ static int update_mvx_buffer(struct mvx_v4l2_buffer *vbuf)
 		ret = mvx_buffer_filled_set(mvx_buf, i, filled, offset);
 		if (ret != 0)
 			return ret;
+
+		/*
+		 * Contiguous buffer: plane 0 carries the whole fill. The later
+		 * planes sit at their base, shifted by the same data offset.
+		 */
+		if (mvx_buf->contig) {
+			unsigned int j;
+
+			for (j = 1; j < mvx_buf->nplanes; j++) {
+				ret = mvx_buffer_filled_set(mvx_buf, j, 0, offset);
+				if (ret != 0)
+					return ret;
+			}
+		}
 	}
 
 	ret = update_mvx_flags(mvx_buf, to_vb2_buf(vbuf));
@@ -323,6 +337,17 @@ static int update_v4l2_bytesused(struct mvx_v4l2_buffer *vbuf)
 	struct vb2_buffer *b = to_vb2_buf(vbuf);
 	struct mvx_buffer *buf = &vbuf->buf;
 	int i;
+
+	if (buf->contig && b->num_planes == 1) {
+		unsigned int filled = 0;
+
+		/* One vb2 plane: report the planes' fill added up. */
+		for (i = 0; i < buf->nplanes; i++)
+			filled += buf->planes[i].filled;
+		b->planes[0].bytesused = filled + buf->planes[0].offset;
+		b->planes[0].data_offset = buf->planes[0].offset;
+		return 0;
+	}
 
 	if (b->num_planes != buf->nplanes) {
 		MVX_LOG_PRINT(&mvx_log_if, MVX_LOG_WARNING,

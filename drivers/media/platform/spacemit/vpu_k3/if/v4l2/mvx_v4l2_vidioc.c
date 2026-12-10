@@ -124,6 +124,23 @@ static struct mvx_format_map *mvx_find_format(uint32_t pixelformat)
 	return ERR_PTR(-EINVAL);
 }
 
+/*
+ * NV12 and NV21 are the single-plane fourccs: Y followed by the interleaved
+ * chroma in one buffer. The hardware still takes them as two planes, so on a
+ * multi-planar queue they are reported as one V4L2 plane holding both. NM12
+ * (NV12M) keeps one V4L2 plane per hardware plane.
+ */
+static bool mvx_v4l2_is_contig_fmt(uint32_t pixelformat)
+{
+	return pixelformat == V4L2_PIX_FMT_NV12 || pixelformat == V4L2_PIX_FMT_NV21;
+}
+
+static bool mvx_v4l2_port_is_contig(struct mvx_v4l2_port *vport)
+{
+	return V4L2_TYPE_IS_MULTIPLANAR(vport->type) && vport->port->nplanes > 1 &&
+	       mvx_v4l2_is_contig_fmt(vport->pix_mp.pixelformat);
+}
+
 static int to_v4l2_format(struct v4l2_format *f, enum v4l2_buf_type type, struct v4l2_pix_format_mplane *pix,
 			  unsigned int *stride, unsigned int *size, bool interlaced)
 {
@@ -165,6 +182,14 @@ static int to_v4l2_format(struct v4l2_format *f, enum v4l2_buf_type type, struct
 			p->plane_fmt[i].bytesperline = stride[i];
 			p->plane_fmt[i].sizeimage = size[i];
 			memset(p->plane_fmt[i].reserved, 0, sizeof(p->plane_fmt[i].reserved));
+		}
+
+		if (mvx_v4l2_is_contig_fmt(pix->pixelformat) && pix->num_planes > 1) {
+			for (i = 1; i < pix->num_planes; i++) {
+				p->plane_fmt[0].sizeimage += size[i];
+				memset(&p->plane_fmt[i], 0, sizeof(p->plane_fmt[i]));
+			}
+			p->num_planes = 1;
 		}
 
 		break;
@@ -334,11 +359,20 @@ static int queue_setup(struct vb2_queue *q, const void *unused, unsigned int *bu
 		*buf_cnt = 1;
 
 	memset(plane_size, 0, sizeof(plane_size[0]) * VB2_MAX_PLANES);
-	*plane_cnt = port->nplanes;
-	for (i = 0; i < port->nplanes; ++i) {
-		/*  Vb2 allocator does not handle well buffers of zero size. */
-		plane_size[i] = max_t(unsigned int, port->size[i], 1);
-		alloc_devs[i] = session->dev;
+	if (mvx_v4l2_port_is_contig(vport)) {
+		/* One buffer holding every plane back to back. */
+		*plane_cnt = 1;
+		for (i = 0; i < port->nplanes; ++i)
+			plane_size[0] += port->size[i];
+		plane_size[0] = max_t(unsigned int, plane_size[0], 1);
+		alloc_devs[0] = session->dev;
+	} else {
+		*plane_cnt = port->nplanes;
+		for (i = 0; i < port->nplanes; ++i) {
+			/*  Vb2 allocator does not handle well buffers of zero size. */
+			plane_size[i] = max_t(unsigned int, port->size[i], 1);
+			alloc_devs[i] = session->dev;
+		}
 	}
 
 	MVX_SESSION_VERBOSE(session,
@@ -393,7 +427,14 @@ static int buf_init(struct vb2_buffer *b)
 		}
 	}
 
-	ret = mvx_v4l2_buffer_construct(vbuf, vsession, vport->dir, b->num_planes, sgt);
+	/*
+	 * A contiguous buffer has one vb2 plane for several hardware planes:
+	 * pass the hardware count, with only sgt[0] set.
+	 */
+	ret = mvx_v4l2_buffer_construct(vbuf, vsession, vport->dir,
+					(mvx_v4l2_port_is_contig(vport) && b->num_planes == 1) ?
+						vport->port->nplanes : b->num_planes,
+					sgt);
 
 	vbuf->buf.flags = flags;
 
