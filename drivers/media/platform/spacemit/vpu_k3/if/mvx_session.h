@@ -121,6 +121,7 @@ struct mvx_session_port {
 	unsigned int buffer_allocated;
 	struct list_head buffer_queue;
 	bool is_flushing;
+	bool seq_flush;
 	bool flushed;
 	bool interlaced;
 	unsigned int scaling_shift;

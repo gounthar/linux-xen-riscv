@@ -2180,6 +2180,7 @@ dequeue_buffers:
 	}
 
 	/* Return buffers in pending queue. */
+	port->seq_flush = false;
 	list_for_each_entry_safe(buf, tmp, &port->buffer_queue, head)
 	{
 		list_del(&buf->head);
@@ -2284,6 +2285,19 @@ static void handle_fw_message(struct mvx_session *session, struct mvx_fw_msg *ms
 				session->port[MVX_DIR_OUTPUT].pending_buffer_on_hold_count;
 		}
 
+		/*
+		 * An empty frame buffer handed back by the flush that follows a
+		 * sequence header holds no picture. Keep it, and queue it again once
+		 * the flush completes: queue_buffer() then either sends it back to
+		 * the firmware or returns it flagged for reallocation. Returning it
+		 * now gives the client an empty frame it cannot tell from a real one.
+		 */
+		if (buf->dir == MVX_DIR_OUTPUT && output->seq_flush && mvx_is_frame(buf->format) &&
+		    !(buf->flags & (MVX_BUFFER_FRAME_PRESENT | MVX_BUFFER_EOS)) && buf->planes[0].filled == 0) {
+			list_add_tail(&buf->head, &output->buffer_queue);
+			break;
+		}
+
 		session->event(session, MVX_SESSION_EVENT_BUFFER, buf);
 		break;
 	}
@@ -2311,6 +2325,7 @@ static void handle_fw_message(struct mvx_session *session, struct mvx_fw_msg *ms
 	case MVX_FW_CODE_FLUSH: {
 		MVX_SESSION_INFO(session, "Firmware rsp: Flushed. dir=%d.", msg->flush.dir);
 		session->port[msg->flush.dir].is_flushing = false;
+		session->port[msg->flush.dir].seq_flush = false;
 		session->port[msg->flush.dir].flushed = true;
 		(void)queue_pending_buffers(session, msg->flush.dir);
 		break;
@@ -2358,7 +2373,7 @@ static void handle_fw_message(struct mvx_session *session, struct mvx_fw_msg *ms
 			p->buffer_min = msg->seq_param.planar.buffers_min;
 		p->seq_param = msg->seq_param;
 
-		(void)fw_flush(session, MVX_DIR_OUTPUT);
+		p->seq_flush = fw_flush(session, MVX_DIR_OUTPUT) == 0;
 
 		// force to realloc if received seq_param message for it will flush output buffer.
 		p->isreallocting = true;
