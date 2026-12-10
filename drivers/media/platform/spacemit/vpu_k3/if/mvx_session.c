@@ -1264,6 +1264,28 @@ static int queue_qp_epr(struct mvx_session *session, int *qp)
 }
 
 /**
+ * output_buffer_fits() - Check whether an output buffer still fits the port.
+ * @port:	Output port.
+ * @buf:	Frame buffer the client queued.
+ *
+ * Return: true when every plane is at least the size the firmware asked for
+ * and the client allocated at least the minimum number of buffers.
+ */
+static bool output_buffer_fits(struct mvx_session_port *port, struct mvx_buffer *buf)
+{
+	unsigned int i;
+
+	if (!mvx_is_frame(buf->format) || port->buffer_allocated < port->buffer_min)
+		return false;
+
+	for (i = 0; i < buf->nplanes; i++)
+		if (port->size[i] == 0 || port->size[i] > mvx_buffer_size(buf, i))
+			return false;
+
+	return true;
+}
+
+/**
  * queue_buffer() - Put buffer to firmware queue.
  *
  * Return: 0 on success, else error code.
@@ -1292,6 +1314,19 @@ static int queue_buffer(struct mvx_session *session, enum mvx_direction dir, str
 			return ret;
 	}
 	buf->flags &= ~MVX_BUFFER_FRAME_NEED_REALLOC;
+
+	/*
+	 * A sequence header always marks the output port for reallocation.
+	 * When the buffers the client already has are large enough and there
+	 * are enough of them, the format did not change: clients such as
+	 * FFmpeg then keep streaming without restarting CAPTURE, and refusing
+	 * their buffers would hand them back empty forever.
+	 */
+	if (dir == MVX_DIR_OUTPUT && port->isreallocting == true && output_buffer_fits(port, buf)) {
+		MVX_SESSION_INFO(session, "Output format unchanged, no reallocation needed.");
+		port->isreallocting = false;
+		port->isallocparam = false;
+	}
 
 	if (dir == MVX_DIR_OUTPUT && port->isreallocting == true) {
 		buf->flags |= MVX_BUFFER_FRAME_NEED_REALLOC;
