@@ -121,6 +121,8 @@ struct mvx_session_port {
 	unsigned int buffer_allocated;
 	struct list_head buffer_queue;
 	bool is_flushing;
+	bool seq_flush;
+	bool resume_pending;
 	bool flushed;
 	bool interlaced;
 	unsigned int scaling_shift;
@@ -418,6 +420,18 @@ int mvx_session_set_format(struct mvx_session *session, enum mvx_direction dir, 
  * Return: 0 on success, else error code.
  */
 int mvx_session_qbuf(struct mvx_session *session, enum mvx_direction dir, struct mvx_buffer *buf);
+
+/**
+ * mvx_session_resume_output() - Queue the frame buffers kept by a sequence flush.
+ * @session:	Pointer to session.
+ *
+ * Called when the client resumes decoding after a source change without
+ * restarting CAPTURE (V4L2_DEC_CMD_START). If the flush still runs, the
+ * buffers are queued when it completes.
+ *
+ * Return: 0 on success, else error code.
+ */
+int mvx_session_resume_output(struct mvx_session *session);
 
 /**
  * mvx_session_send_eos() - Queue an empty buffer with EOS flag.
