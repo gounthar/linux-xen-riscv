@@ -1963,7 +1963,8 @@ int mvx_session_qbuf(struct mvx_session *session, enum mvx_direction dir, struct
 	if (session->error != 0)
 		return session->error;
 
-	if (is_fw_loaded(session) == false || session->port[dir].is_flushing != false) {
+	if (is_fw_loaded(session) == false || session->port[dir].is_flushing != false ||
+	    session->port[dir].seq_flush != false) {
 		list_add_tail(&buf->head, &session->port[dir].buffer_queue);
 		return 0;
 	}
@@ -1977,6 +1978,38 @@ int mvx_session_qbuf(struct mvx_session *session, enum mvx_direction dir, struct
 		return ret;
 
 	return 0;
+}
+
+int mvx_session_resume_output(struct mvx_session *session)
+{
+	struct mvx_session_port *port = &session->port[MVX_DIR_OUTPUT];
+	int ret;
+
+	if (session->error != 0)
+		return session->error;
+
+	if (port->seq_flush == false || is_fw_loaded(session) == false)
+		return 0;
+
+	/*
+	 * The client may react to the source change before the firmware has
+	 * finished the flush. Remember the request, or nothing would queue
+	 * the kept buffers again.
+	 */
+	if (port->is_flushing != false) {
+		MVX_SESSION_INFO(session, "Resume output once the flush is done.");
+		port->resume_pending = true;
+		return 0;
+	}
+
+	MVX_SESSION_INFO(session, "Resume output after the source change.");
+	port->seq_flush = false;
+	port->resume_pending = false;
+	ret = queue_pending_buffers(session, MVX_DIR_OUTPUT);
+	if (ret != 0)
+		return ret;
+
+	return switch_in(session);
 }
 
 int mvx_session_send_eos(struct mvx_session *session)
@@ -2180,6 +2213,8 @@ dequeue_buffers:
 	}
 
 	/* Return buffers in pending queue. */
+	port->seq_flush = false;
+	port->resume_pending = false;
 	list_for_each_entry_safe(buf, tmp, &port->buffer_queue, head)
 	{
 		list_del(&buf->head);
@@ -2284,6 +2319,20 @@ static void handle_fw_message(struct mvx_session *session, struct mvx_fw_msg *ms
 				session->port[MVX_DIR_OUTPUT].pending_buffer_on_hold_count;
 		}
 
+		/*
+		 * An empty frame buffer handed back by the flush that follows a
+		 * sequence header holds no picture, and the client cannot tell it
+		 * from a decoded frame. Keep it until the client answers the source
+		 * change: mvx_session_resume_output() queues it again, STREAMOFF
+		 * returns it.
+		 */
+		if (buf->dir == MVX_DIR_OUTPUT && output->seq_flush && mvx_is_frame(buf->format) &&
+		    !(buf->flags & (MVX_BUFFER_FRAME_PRESENT | MVX_BUFFER_EOS)) &&
+		    buf->planes[0].filled == 0) {
+			list_add_tail(&buf->head, &output->buffer_queue);
+			break;
+		}
+
 		session->event(session, MVX_SESSION_EVENT_BUFFER, buf);
 		break;
 	}
@@ -2312,7 +2361,16 @@ static void handle_fw_message(struct mvx_session *session, struct mvx_fw_msg *ms
 		MVX_SESSION_INFO(session, "Firmware rsp: Flushed. dir=%d.", msg->flush.dir);
 		session->port[msg->flush.dir].is_flushing = false;
 		session->port[msg->flush.dir].flushed = true;
-		(void)queue_pending_buffers(session, msg->flush.dir);
+		/*
+		 * After a sequence flush, keep the frame buffers until the client
+		 * has seen the source change: it either restarts CAPTURE
+		 * (STREAMOFF returns them) or resumes with V4L2_DEC_CMD_START
+		 * (mvx_session_resume_output() queues them again).
+		 */
+		if (session->port[msg->flush.dir].seq_flush == false)
+			(void)queue_pending_buffers(session, msg->flush.dir);
+		else if (session->port[msg->flush.dir].resume_pending != false)
+			(void)mvx_session_resume_output(session);
 		break;
 	}
 	case MVX_FW_CODE_IDLE: {
@@ -2358,7 +2416,7 @@ static void handle_fw_message(struct mvx_session *session, struct mvx_fw_msg *ms
 			p->buffer_min = msg->seq_param.planar.buffers_min;
 		p->seq_param = msg->seq_param;
 
-		(void)fw_flush(session, MVX_DIR_OUTPUT);
+		p->seq_flush = fw_flush(session, MVX_DIR_OUTPUT) == 0;
 
 		// force to realloc if received seq_param message for it will flush output buffer.
 		p->isreallocting = true;
