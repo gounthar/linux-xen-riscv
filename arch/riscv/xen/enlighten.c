@@ -209,8 +209,13 @@ static irqreturn_t xen_riscv_callback(int irq, void *arg)
 	 * arrives during the scan is either picked up by it or raises the bit
 	 * again. Read and write rather than csr_clear(): on the SpacemiT K3 a
 	 * csrrc on sip also clears a pending SSIP, which loses an IPI.
+	 *
+	 * SSIP is written as 1, whatever was read. An IPI that arrives between the
+	 * read and the write would be lost otherwise: nothing raises it again, and
+	 * ipi_mux doesn't send one that it still has as pending. The cost is an IPI
+	 * with nothing to do after an upcall.
 	 */
-	csr_write(CSR_IP, csr_read(CSR_IP) & ~xen_events_ip_bit);
+	csr_write(CSR_IP, (csr_read(CSR_IP) & ~xen_events_ip_bit) | IE_SIE);
 	xen_evtchn_do_upcall();
 	return IRQ_HANDLED;
 }
