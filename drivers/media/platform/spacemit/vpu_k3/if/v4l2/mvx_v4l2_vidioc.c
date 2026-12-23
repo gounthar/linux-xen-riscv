@@ -1330,7 +1330,6 @@ int mvx_v4l2_vidioc_qbuf(struct file *file, void *fh, struct v4l2_buffer *b)
 int mvx_v4l2_vidioc_dqbuf(struct file *file, void *fh, struct v4l2_buffer *b)
 {
 	struct mvx_v4l2_session *vsession = file_to_session(file);
-	struct mvx_ext_if *ctx = vsession->ext;
 	enum mvx_direction dir = V4L2_TYPE_IS_OUTPUT(b->type) ? MVX_DIR_INPUT : MVX_DIR_OUTPUT;
 	struct mvx_v4l2_port *vport = &vsession->port[dir];
 	struct vb2_buffer *vb;
@@ -1348,7 +1347,7 @@ int mvx_v4l2_vidioc_dqbuf(struct file *file, void *fh, struct v4l2_buffer *b)
 
 	if ((dir == MVX_DIR_OUTPUT) && (b->flags & V4L2_BUF_FLAG_LAST)) {
 		const struct v4l2_event event = {.type = V4L2_EVENT_EOS};
-		v4l2_event_queue(&ctx->vdev, &event);
+		v4l2_event_queue_fh(&vsession->fh, &event);
 	}
 
 	/*
