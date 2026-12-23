@@ -1118,6 +1118,7 @@ config XEN_DOM0
 config XEN
 	bool "Xen guest support on RISCV"
 	depends on RISCV && OF
+	select HIBERNATE_CALLBACKS
 	select PARAVIRT
 	help
 	  Enables support for running Linux as a Xen guest on RISC-V.

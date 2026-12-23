@@ -42,7 +42,10 @@ int HYPERVISOR_multicall(struct multicall_entry *calls, uint32_t nr);
 
 static inline int HYPERVISOR_suspend(unsigned long start_info_mfn)
 {
-	return 0;
+	struct sched_shutdown r = { .reason = SHUTDOWN_suspend };
+
+	/* start_info_mfn is unused on RISC-V, as on Arm */
+	return HYPERVISOR_sched_op(SCHEDOP_shutdown, &r);
 }
 
 #endif /* _ASM_RISCV_XEN_HYPERCALL_H */
