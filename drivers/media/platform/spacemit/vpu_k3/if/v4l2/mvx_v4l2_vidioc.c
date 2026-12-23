@@ -253,6 +253,16 @@ static int from_v4l2_format(struct mvx_v4l2_session *vsession, struct v4l2_forma
 			stride[i] = p->plane_fmt[i].bytesperline;
 		}
 
+		/*
+		 * A contiguous format has one bytesperline for all its planes:
+		 * chroma rows are as far apart as luma rows.
+		 */
+		if (mvx_v4l2_is_contig_fmt(p->pixelformat) && p->num_planes == 1) {
+			size[1] = 0;
+			stride[1] = stride[0];
+			pix->num_planes = 2;
+		}
+
 		break;
 	}
 	default:
