@@ -2656,7 +2656,7 @@ int mvx_session_set_crop_left(struct mvx_session *session, int32_t left)
 
 	session->crop_left = left;
 
-	if (is_fw_loaded(session) != false) {
+	if (is_encoder(session) && is_fw_loaded(session) != false) {
 		struct mvx_fw_set_option option;
 
 		option.code = MVX_FW_SET_CROP_LEFT;
@@ -2677,7 +2677,7 @@ int mvx_session_set_crop_right(struct mvx_session *session, int32_t right)
 
 	session->crop_right = right;
 
-	if (is_fw_loaded(session) != false) {
+	if (is_encoder(session) && is_fw_loaded(session) != false) {
 		struct mvx_fw_set_option option;
 
 		option.code = MVX_FW_SET_CROP_RIGHT;
@@ -2698,7 +2698,7 @@ int mvx_session_set_crop_top(struct mvx_session *session, int32_t top)
 
 	session->crop_top = top;
 
-	if (is_fw_loaded(session) != false) {
+	if (is_encoder(session) && is_fw_loaded(session) != false) {
 		struct mvx_fw_set_option option;
 
 		option.code = MVX_FW_SET_CROP_TOP;
@@ -2719,7 +2719,7 @@ int mvx_session_set_crop_bottom(struct mvx_session *session, int32_t bottom)
 
 	session->crop_bottom = bottom;
 
-	if (is_fw_loaded(session) != false) {
+	if (is_encoder(session) && is_fw_loaded(session) != false) {
 		struct mvx_fw_set_option option;
 
 		option.code = MVX_FW_SET_CROP_BOTTOM;
