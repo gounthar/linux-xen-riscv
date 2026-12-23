@@ -2224,6 +2224,21 @@ dequeue_buffers:
 	return 0;
 }
 
+/**
+ * output_format_fits() - Check if the allocated output buffers can hold the
+ *			  format of the port.
+ */
+static bool output_format_fits(struct mvx_session_port *output)
+{
+	int i;
+
+	for (i = 0; i < MVX_BUFFER_NPLANES; i++)
+		if (output->size[i] > output->buffer_size[i])
+			return false;
+
+	return true;
+}
+
 static void handle_fw_message(struct mvx_session *session, struct mvx_fw_msg *msg)
 {
 	switch (msg->code) {
@@ -2264,14 +2279,30 @@ static void handle_fw_message(struct mvx_session *session, struct mvx_fw_msg *ms
 		// update ddr qos for decoder output size changed.
 		ddr_qos_request_update(session);
 
-		if (output->size[0] > output->buffer_size[0] || output->size[1] > output->buffer_size[1] ||
-		    output->size[2] > output->buffer_size[2]) {
+		if (!output_format_fits(output)) {
 			output->isreallocting = true;
 		} else {
 			// don't update strides for some vp9 cases. gralloc buffer stride is fixed if no realloc.
 			output->stride[0] = old_stride[0];
 			output->stride[1] = old_stride[1];
 			output->stride[2] = old_stride[2];
+
+			/*
+			 * The sizes must follow the strides that stay: the
+			 * chroma of a contiguous buffer starts at size[0].
+			 */
+			if (mvx_is_frame(output->format) && !mvx_is_afbc(output->format)) {
+				try_format(session, MVX_DIR_OUTPUT, output->format, &output->width, &output->height,
+					   &output->nplanes, output->stride, output->size, &output->interlaced);
+
+				if (!output_format_fits(output)) {
+					output->nplanes = 0;
+					try_format(session, MVX_DIR_OUTPUT, output->format, &output->width,
+						   &output->height, &output->nplanes, output->stride, output->size,
+						   &output->interlaced);
+					output->isreallocting = true;
+				}
+			}
 		}
 		break;
 	}
