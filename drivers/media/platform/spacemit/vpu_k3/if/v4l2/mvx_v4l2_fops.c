@@ -93,6 +93,11 @@ int mvx_v4l2_open(struct file *file)
 	return 0;
 
 put_session:
+#if (KERNEL_VERSION(6, 18, 0) <= LINUX_VERSION_CODE)
+	v4l2_fh_del(&session->fh, file);
+#else
+	v4l2_fh_del(&session->fh);
+#endif
 
 	/*
 	 * Session was completely constructed, so we have to destroy it
