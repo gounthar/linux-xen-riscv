@@ -109,12 +109,7 @@ static void watchdog_update(struct mvx_session *session, unsigned int timeout_ms
 {
 	int ret;
 
-#ifndef MODULE
 	ret = mod_timer_pending(&session->watchdog_timer, jiffies + msecs_to_jiffies(timeout_ms));
-#else
-	if (timer_pending(&session->watchdog_timer))
-		ret = mod_timer(&session->watchdog_timer, jiffies + msecs_to_jiffies(timeout_ms));
-#endif
 
 	/* ret: 0=no restart, 1=restarted */
 	MVX_SESSION_DEBUG(session, "Watchdog update. ret=%d, timeout_ms=%u.", ret, timeout_ms);
