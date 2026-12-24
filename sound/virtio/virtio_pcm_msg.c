@@ -313,6 +313,9 @@ static void virtsnd_pcm_msg_complete(struct virtio_pcm_msg *msg,
 	else
 		vss->hw_ptr += written_bytes - sizeof(msg->status);
 
+	if (vss->direction == SNDRV_PCM_STREAM_PLAYBACK)
+		vss->elapsed_bytes += msg->length;
+
 	if (vss->hw_ptr >= vss->buffer_bytes)
 		vss->hw_ptr -= vss->buffer_bytes;
 

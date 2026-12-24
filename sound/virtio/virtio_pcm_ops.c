@@ -296,6 +296,7 @@ static int virtsnd_pcm_prepare(struct snd_pcm_substream *substream)
 	}
 
 	vss->xfer_xrun = false;
+	vss->elapsed_bytes = 0;
 	vss->suspended = false;
 	vss->msg_count = 0;
 
@@ -440,10 +441,34 @@ static snd_pcm_uframes_t
 virtsnd_pcm_pb_pointer(struct snd_pcm_substream *substream)
 {
 	struct virtio_pcm_substream *vss = snd_pcm_substream_chip(substream);
+	size_t hw_ptr;
+
+	scoped_guard(spinlock_irqsave, &vss->lock) {
+		hw_ptr = vss->hw_ptr;
+
+		/*
+		 * If the device played the whole buffer since the last call,
+		 * hw_ptr is back where it was and looks as if nothing had been
+		 * played. Hold the last period back and report it from a
+		 * second run of the work, so that the PCM core sees all of the
+		 * progress.
+		 */
+		if (vss->elapsed_bytes >= vss->buffer_bytes) {
+			size_t held = snd_pcm_lib_period_bytes(substream);
+
+			hw_ptr = (hw_ptr + vss->buffer_bytes - held) %
+				vss->buffer_bytes;
+			vss->elapsed_bytes = held;
+			if (vss->xfer_enabled)
+				schedule_work(&vss->elapsed_period);
+		} else {
+			vss->elapsed_bytes = 0;
+		}
+	}
 
 	return snd_pcm_indirect_playback_pointer(substream,
 		&vss->pcm_indirect,
-		vss->hw_ptr);
+		hw_ptr);
 }
 
 /**
