@@ -2063,6 +2063,12 @@ int mvx_session_streamon(struct mvx_session *session, enum mvx_direction dir)
 
 	MVX_SESSION_INFO(session, "Stream on. dir=%u.", dir);
 
+	/* An error is final: buf_queue() relies on this to fail too. */
+	if (session->error != 0) {
+		session_unregister(session);
+		return session->error;
+	}
+
 	if (dir == MVX_DIR_OUTPUT && session->port[dir].isallocparam == true) {
 		session->port[dir].isallocparam = false;
 		session->port[dir].isreallocting = false;

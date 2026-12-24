@@ -595,6 +595,15 @@ static void buf_queue(struct vb2_buffer *b)
 	return;
 
 failed:
+	/*
+	 * After an error, start_streaming() will fail. Vb2 then keeps the
+	 * buffers and queues them again at the next STREAMON, so they may not
+	 * go into its list of finished buffers now.
+	 */
+	if (session->error != 0 && !vb2_start_streaming_called(q)) {
+		vb2_buffer_done(b, VB2_BUF_STATE_QUEUED);
+		return;
+	}
 	if (vbuf->buf.flags & MVX_BUFFER_FRAME_NEED_REALLOC) {
 		vbuf->vb2_v4l2_buffer.flags |= V4L2_BUF_FLAG_MVX_BUFFER_NEED_REALLOC;
 		port->isreallocting = true;
