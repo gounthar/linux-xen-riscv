@@ -1084,18 +1084,14 @@ bool mvx_dvfs_register_session(const mvx_session_id session_id, bool is_encoder)
 void mvx_dvfs_unregister_session(const mvx_session_id session_id)
 {
 	struct session *session;
-	int sem_failed;
 
 	if (!initialized) {
 		MVX_LOG_PRINT(&mvx_log_dev, MVX_LOG_WARNING, "DVFS module was not initialized");
 		return;
 	}
 
-	sem_failed = down_interruptible(&dvfs_sem);
-	if (sem_failed) {
-		MVX_LOG_PRINT(&mvx_log_dev, MVX_LOG_WARNING, "DVFS semaphore was not obtained, %d", sem_failed);
-		return;
-	}
+	/* The caller frees the session next, so a signal may not stop this. */
+	down(&dvfs_sem);
 
 	session = get_session(session_id);
 	if (NULL != session) {
