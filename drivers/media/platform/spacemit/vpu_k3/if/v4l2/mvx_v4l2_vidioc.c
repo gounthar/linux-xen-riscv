@@ -1441,25 +1441,21 @@ long mvx_v4l2_vidioc_default(struct file *file, void *fh, bool valid_prio, unsig
 	int ret;
 	MVX_SESSION_INFO(&vsession->session, "Custom ioctl. cmd=0x%x, arg=0x%p.", cmd, arg);
 
+	ret = mutex_lock_interruptible(&vsession->mutex);
+	if (ret != 0)
+		return ret;
+
 	switch (cmd) {
 	case VIDIOC_G_MVX_COLORDESC: {
 		ret = mvx_v4l2_session_get_color_desc(vsession, arg);
 		break;
 	}
 	case VIDIOC_S_MVX_ROI_REGIONS: {
-		ret = mutex_lock_interruptible(&vsession->mutex);
-		if (ret != 0)
-			break;
 		ret = mvx_v4l2_session_set_roi_regions(vsession, arg);
-		mutex_unlock(&vsession->mutex);
 		break;
 	}
 	case VIDIOC_S_MVX_QP_EPR: {
-		ret = mutex_lock_interruptible(&vsession->mutex);
-		if (ret != 0)
-			break;
 		ret = mvx_v4l2_session_set_qp_epr(vsession, arg);
-		mutex_unlock(&vsession->mutex);
 		break;
 	}
 	case VIDIOC_S_MVX_COLORDESC: {
@@ -1492,8 +1488,11 @@ long mvx_v4l2_vidioc_default(struct file *file, void *fh, bool valid_prio, unsig
 	}
 	default:
 		MVX_LOG_PRINT(&mvx_log_if, MVX_LOG_WARNING, "Unsupported IOCTL. cmd=0x%x", cmd);
-		return -ENOTTY;
+		ret = -ENOTTY;
+		break;
 	}
+
+	mutex_unlock(&vsession->mutex);
 
 	return ret;
 }
