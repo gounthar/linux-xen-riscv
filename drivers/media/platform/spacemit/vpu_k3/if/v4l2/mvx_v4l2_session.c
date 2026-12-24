@@ -472,6 +472,11 @@ int mvx_v4l2_session_set_roi_regions(struct mvx_v4l2_session *vsession, struct v
 {
 	int ret;
 	struct mvx_roi_config roi_regions;
+
+	/* The count comes from user space, the arrays have a fixed size. */
+	if (roi->roi_present && roi->num_roi > MVX_MAX_FRAME_REGIONS)
+		return -EINVAL;
+
 	roi_regions.pic_index = roi->pic_index;
 	roi_regions.num_roi = roi->num_roi;
 	roi_regions.qp_present = roi->qp_present;
