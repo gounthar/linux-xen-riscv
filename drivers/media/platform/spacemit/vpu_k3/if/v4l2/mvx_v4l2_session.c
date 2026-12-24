@@ -271,13 +271,13 @@ static void handle_event(struct mvx_session *session, enum mvx_session_event eve
 		/*
 		 * A hidden frame, such as an alt-ref frame of VP8, only helps
 		 * to decode others. Queue its buffer again instead of giving
-		 * it to the client. Not while the client stops the stream: the
-		 * end of that flush would give the buffer to the firmware.
+		 * it to the client. Not once the client stops the stream, when
+		 * all buffers have to come back.
 		 */
 		if (vbuf->buf.dir == MVX_DIR_OUTPUT && vb->state == VB2_BUF_STATE_ACTIVE &&
 		    (vbuf->buf.flags & MVX_BUFFER_DECODE_ONLY) &&
 		    !(vbuf->buf.flags & (MVX_BUFFER_EOS | MVX_BUFFER_REJECTED)) &&
-		    (!port->is_flushing || port->seq_flush)) {
+		    port->stream_on) {
 			vb->vb2_queue->ops->buf_queue(vb);
 			break;
 		}
