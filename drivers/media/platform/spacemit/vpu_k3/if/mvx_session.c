@@ -143,6 +143,9 @@ static void send_event_error(struct mvx_session *session, long error)
 
 static void session_unregister(struct mvx_session *session)
 {
+	/* A running watchdog holds a reference to the session. */
+	watchdog_stop(session);
+
 	if (!IS_ERR_OR_NULL(session->csession)) {
 		mvx_dvfs_unregister_session(session);
 		session->client_ops->unregister_session(session->csession);
@@ -168,7 +171,6 @@ static void release_fw_bin(struct mvx_session *session)
 		session->fw_bin = NULL;
 	}
 
-	watchdog_stop(session);
 	session_unregister(session);
 }
 
@@ -2386,7 +2388,6 @@ static void handle_fw_message(struct mvx_session *session, struct mvx_fw_msg *ms
 		 * Release the dev session. It will prevent a dead session from
 		 * blocking the scheduler.
 		 */
-		watchdog_stop(session);
 		session_unregister(session);
 		send_event_error(session, -EINVAL);
 		break;
