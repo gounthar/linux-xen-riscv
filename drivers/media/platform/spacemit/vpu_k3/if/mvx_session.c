@@ -1838,6 +1838,7 @@ int mvx_session_construct(struct mvx_session *session, struct device *dev, struc
 	setup_timer(&session->watchdog_timer, watchdog_timeout_legacy, (uintptr_t)&session->watchdog_timer);
 #endif
 	INIT_WORK(&session->watchdog_work, watchdog_work);
+	INIT_LIST_HEAD(&session->isession.notify);
 
 	return 0;
 }

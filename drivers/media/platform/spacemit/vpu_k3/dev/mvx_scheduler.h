@@ -83,7 +83,6 @@ struct mvx_sched {
 struct mvx_sched_session {
 	struct mvx_if_session *isession;
 	struct list_head pending;
-	struct list_head notify;
 	struct mvx_lsid *lsid;
 	struct mvx_lsid_pcb pcb;
 	bool in_pending;

@@ -292,6 +292,7 @@ enum mvx_rgb_to_yuv_mode {
  *              MMU CTRL register to point out the location of the L1 page table
  *              and to set access permissions and bus attributes.
  * @securevideo:Secure video enabled.
+ * @notify:	List head for the scheduler, to report an irq to the session.
  */
 struct mvx_if_session {
 	struct kref kref;
@@ -300,6 +301,7 @@ struct mvx_if_session {
 	unsigned int ncores;
 	mvx_mmu_pte l0_pte;
 	bool securevideo;
+	struct list_head notify;
 };
 
 /**

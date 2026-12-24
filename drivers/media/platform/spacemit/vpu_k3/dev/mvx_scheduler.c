@@ -161,8 +161,9 @@ static void sched_task(struct work_struct *ws)
 {
 	struct mvx_sched *sched = container_of(ws, struct mvx_sched, sched_task);
 	struct mvx_sched_session *pending;
-	struct mvx_sched_session *unmapped;
 	struct mvx_sched_session *tmp;
+	struct mvx_if_session *iunmapped;
+	struct mvx_if_session *itmp;
 	struct mvx_session *m_session;
 	LIST_HEAD(notify_list);
 	int ret;
@@ -231,7 +232,7 @@ static void sched_task(struct work_struct *ws)
 			 */
 			ret = kref_get_unless_zero(&unmapped->isession->kref);
 			if (ret != 0) {
-				if (list_find_node(&notify_list, &unmapped->notify))
+				if (list_find_node(&notify_list, &unmapped->isession->notify))
 					/*
 					 * Consider a situation when a session
 					 * that was unmapped from LSID and added
@@ -258,7 +259,7 @@ static void sched_task(struct work_struct *ws)
 					 */
 					kref_put(&unmapped->isession->kref, unmapped->isession->release);
 				else
-					list_add_tail(&unmapped->notify, &notify_list);
+					list_add_tail(&unmapped->isession->notify, &notify_list);
 			} else {
 				MVX_LOG_PRINT(&mvx_log_dev, MVX_LOG_INFO, "Ref is zero. csession=%p", unmapped);
 			}
@@ -292,10 +293,12 @@ static void sched_task(struct work_struct *ws)
 	 */
 	mutex_unlock(&sched->mutex);
 
-	list_for_each_entry_safe(unmapped, tmp, &notify_list, notify) {
-		struct mvx_if_session *iunmapped = unmapped->isession;
-
-		list_del(&unmapped->notify);
+	/*
+	 * The reference keeps the if session alive, but not the session of
+	 * the scheduler: a stream error can unregister it at any time now.
+	 */
+	list_for_each_entry_safe(iunmapped, itmp, &notify_list, notify) {
+		list_del(&iunmapped->notify);
 
 		mutex_lock(iunmapped->mutex);
 		sched->if_ops->irq(iunmapped);
@@ -458,7 +461,6 @@ int mvx_sched_session_construct(struct mvx_sched_session *session, struct mvx_if
 
 	session->isession = isession;
 	INIT_LIST_HEAD(&session->pending);
-	INIT_LIST_HEAD(&session->notify);
 	session->lsid = NULL;
 	session->in_pending = false;
 
