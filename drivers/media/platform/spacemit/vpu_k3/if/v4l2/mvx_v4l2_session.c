@@ -514,6 +514,10 @@ int mvx_v4l2_session_set_sei_userdata(struct mvx_v4l2_session *vsession, struct 
 {
 	int ret;
 	struct mvx_sei_userdata userdata;
+
+	if (sei_userdata->user_data_len > sizeof(sei_userdata->user_data))
+		return -EINVAL;
+
 	userdata.flags = sei_userdata->flags;
 	userdata.user_data_len = sei_userdata->user_data_len;
 	memcpy(&userdata.user_data, &sei_userdata->user_data, sizeof(userdata.user_data));
