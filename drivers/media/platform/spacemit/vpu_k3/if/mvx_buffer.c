@@ -404,11 +404,18 @@ int mvx_buffer_frame_dim(enum mvx_format format, unsigned int width, unsigned in
 
 		size[i] = DIV_ROUND_UP(height * s[i][1], SUBSAMPLE_PIXELS) * stride[i];
 	}
-	/* a workaround patch for nv12/nv21/p010 odd height/width output*/
+	/*
+	 * The chroma lines of nv12/nv21/p010 hold pairs, so with an odd width
+	 * they are longer than the luma lines. A contiguous buffer has one
+	 * bytesperline for both planes: use the longer stride for luma too.
+	 */
 	if (*nplanes == 2 && (width % 2 != 0 || height % 2 != 0)) {
 		unsigned int tmp = DIV_ROUND_UP(width, SUBSAMPLE_PIXELS) * s[1][0];
-		stride[1] = max(stride[1], tmp);
-		size[1] = DIV_ROUND_UP(height * s[1][1], SUBSAMPLE_PIXELS) * stride[1];
+
+		for (i = 0; i < *nplanes; i++) {
+			stride[i] = max(stride[i], tmp);
+			size[i] = DIV_ROUND_UP(height * s[i][1], SUBSAMPLE_PIXELS) * stride[i];
+		}
 	}
 
 	for (i = *nplanes; i < MVX_BUFFER_NPLANES; i++) {
