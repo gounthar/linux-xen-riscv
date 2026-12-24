@@ -646,16 +646,14 @@ static void wait_finish(struct vb2_queue *q)
 	struct mvx_v4l2_port *vport = vb2_get_drv_priv(q);
 	struct mvx_v4l2_session *vsession = vport->vsession;
 	struct mvx_session *session = &vsession->session;
-	int ignore;
 
 	MVX_SESSION_VERBOSE(session, "v4l2: Wait finish. queue=%p.", q);
 
 	/*
-	 * mutex_lock_interruptible is declared with attribute
-	 * warn_unused_result, but we have no way to return a status
-	 * from wait_finish().
+	 * The caller unlocks the mutex, and wait_finish() can't return an
+	 * error: don't let a signal interrupt this.
 	 */
-	ignore = mutex_lock_interruptible(&vsession->mutex);
+	mutex_lock(&vsession->mutex);
 }
 
 /**
