@@ -2086,12 +2086,14 @@ int mvx_session_streamon(struct mvx_session *session, enum mvx_direction dir)
 	/* If a firmware binary is already loaded, then we are done. */
 	if (session->fw_bin != NULL) {
 		ret = wait_pending(session);
-		if (ret != 0)
-			goto disable_port;
+		if (ret == 0)
+			ret = fw_state_change(session, MVX_FW_STATE_RUNNING);
 
-		ret = fw_state_change(session, MVX_FW_STATE_RUNNING);
-		if (ret != 0)
+		if (ret != 0) {
+			/* The caller takes the buffers back. */
+			session_unregister(session);
 			goto disable_port;
+		}
 
 		return 0;
 	}
