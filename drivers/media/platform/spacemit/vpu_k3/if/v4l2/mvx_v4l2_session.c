@@ -266,6 +266,21 @@ static void handle_event(struct mvx_session *session, enum mvx_session_event eve
 	case MVX_SESSION_EVENT_BUFFER: {
 		struct mvx_v4l2_buffer *vbuf = mvx_buffer_to_v4l2_buffer(arg);
 		struct vb2_buffer *vb = &vbuf->vb2_v4l2_buffer.vb2_buf;
+		struct mvx_session_port *port = &session->port[vbuf->buf.dir];
+
+		/*
+		 * A hidden frame, such as an alt-ref frame of VP8, only helps
+		 * to decode others. Queue its buffer again instead of giving
+		 * it to the client. Not once the client stops the stream, when
+		 * all buffers have to come back.
+		 */
+		if (vbuf->buf.dir == MVX_DIR_OUTPUT && vb->state == VB2_BUF_STATE_ACTIVE &&
+		    (vbuf->buf.flags & MVX_BUFFER_DECODE_ONLY) &&
+		    !(vbuf->buf.flags & (MVX_BUFFER_EOS | MVX_BUFFER_REJECTED)) &&
+		    port->stream_on) {
+			vb->vb2_queue->ops->buf_queue(vb);
+			break;
+		}
 
 		/*
 		 * When streaming is stopped we don't always receive all
