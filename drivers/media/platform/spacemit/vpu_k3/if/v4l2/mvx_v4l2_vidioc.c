@@ -1296,8 +1296,14 @@ int mvx_v4l2_vidioc_qbuf(struct file *file, void *fh, struct v4l2_buffer *b)
 
 	mutex_lock(&vsession->mutex);
 
+	/* The index comes from user space, vb2_qbuf() checks it too late. */
+	vb = vb2_get_buffer(&vport->vb2_queue, b->index);
+	if (!vb) {
+		mutex_unlock(&vsession->mutex);
+		return -EINVAL;
+	}
+
 	if ((b->flags & V4L2_BUF_FLAG_MVX_BUFFER_EPR) == V4L2_BUF_FLAG_MVX_BUFFER_EPR) {
-		vb = vport->vb2_queue.bufs[b->index];
 		vbuf = vb2_to_mvx_v4l2_buffer(vb);
 		buf = &vbuf->buf;
 		v4l2_general = (struct v4l2_core_buffer_header_general *)&b->m.planes[0].reserved[0];
@@ -1316,7 +1322,6 @@ int mvx_v4l2_vidioc_qbuf(struct file *file, void *fh, struct v4l2_buffer *b)
 	}
 
 	if (dir == MVX_DIR_INPUT && V4L2_TYPE_IS_MULTIPLANAR(b->type)) {
-		vb = vport->vb2_queue.bufs[b->index];
 		vbuf = vb2_to_mvx_v4l2_buffer(vb);
 		buf = &vbuf->buf;
 
