@@ -508,7 +508,13 @@ static int start_streaming(struct vb2_queue *q, unsigned int cnt)
 	 * to Vb2 with vb2_buffer_done() with state VB2_BUF_STATE_QUEUED.
 	 */
 	if (ret != 0 && atomic_read(&q->owned_by_drv_count) > 0) {
+		struct mvx_buffer *buf;
+		struct mvx_buffer *tmp;
 		int i;
+
+		/* They may not stay in the list of the port either. */
+		list_for_each_entry_safe(buf, tmp, &vport->port->buffer_queue, head)
+			list_del_init(&buf->head);
 
 		for (i = 0; i < vb2_get_num_buffers(q); ++i)
 			if (q->bufs[i]->state == VB2_BUF_STATE_ACTIVE)
