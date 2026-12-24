@@ -35,6 +35,7 @@
 #include <linux/dma-buf.h>
 #include <linux/dma-mapping.h>
 #include <linux/string.h>
+#include <linux/slab.h>
 #include <linux/version.h>
 #include <linux/vmalloc.h>
 #include "fw_v2/mve_protocol_def.h"
@@ -1059,8 +1060,10 @@ static int get_message_v2(struct mvx_fw *fw, struct mvx_fw_msg *msg)
 			uint64_t user_data = 0;
 			char *tmp;
 			char *err_msg = fw_msg.event.event_data.message;
-			char *err_msg_sep = vmalloc(sizeof(char) * MVE_MAX_ERROR_MESSAGE_SIZE);
-			memcpy(err_msg_sep, err_msg, MVE_MAX_ERROR_MESSAGE_SIZE);
+			char *err_msg_copy = kmemdup_nul(err_msg, MVE_MAX_ERROR_MESSAGE_SIZE, GFP_KERNEL);
+			char *err_msg_sep = err_msg_copy;
+
+			/* strsep() moves the pointer, and returns NULL for NULL. */
 			tmp = strsep(&err_msg_sep, ",");
 			while (tmp != NULL) {
 				ret = sscanf(tmp, "UDT[%llx]", &user_data);
@@ -1070,14 +1073,16 @@ static int get_message_v2(struct mvx_fw *fw, struct mvx_fw_msg *msg)
 				}
 				tmp = strsep(&err_msg_sep, ",");
 			}
-			vfree(err_msg_sep);
+			kfree(err_msg_copy);
 			if (!is_find) {
 				MVX_LOG_PRINT(&mvx_log_if, MVX_LOG_ERROR, "EVENT code=%d %s.but not found UDT ret:%d",
 					      fw_msg.event.event_code, fw_msg.event.event_data.message, ret);
 			} else {
 				buf_corrupt = vmalloc(sizeof(struct mvx_corrupt_buffer));
-				buf_corrupt->user_data = user_data;
-				list_add(&buf_corrupt->head, &fw->session->buffer_corrupt_queue);
+				if (buf_corrupt) {
+					buf_corrupt->user_data = user_data;
+					list_add(&buf_corrupt->head, &fw->session->buffer_corrupt_queue);
+				}
 			}
 		}
 		if (MVE_EVENT_ERROR_STREAM_NOT_SUPPORTED == fw_msg.event.event_code) {
