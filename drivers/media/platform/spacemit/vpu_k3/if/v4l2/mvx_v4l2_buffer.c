@@ -297,7 +297,10 @@ static int update_mvx_buffer(struct mvx_v4l2_buffer *vbuf)
 			// workaround: for MPLANAR, if using vb2->planes[i].data_offset, bytesused should be
 			// larger than data_offset, otherwise __verify_length() will fail in vb2_qbuf()
 			// so 'bytesused - data_offset' is extact filled data size.
-			filled = (vb2->planes[i].bytesused - offset);
+			// __verify_length() lets an empty buffer (bytesused 0) pass with an offset.
+			if (filled != 0 && filled < offset)
+				return -EINVAL;
+			filled = filled != 0 ? filled - offset : 0;
 		} else if (V4L2_BUF_TYPE_VIDEO_CAPTURE_MPLANE == vb2->type && vb2->memory == V4L2_MEMORY_DMABUF &&
 			   i > 0) {
 			//'data_offset' is not passed in v4l2-core for buffer type OUTPUT in "vb2_fill_vb2_v4l2_buffer"

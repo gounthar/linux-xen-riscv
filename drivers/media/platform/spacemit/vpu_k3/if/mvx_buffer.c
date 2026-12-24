@@ -346,7 +346,7 @@ int mvx_buffer_filled_set(struct mvx_buffer *buf, unsigned int plane, unsigned i
 	if (plane > buf->nplanes)
 		return -EINVAL;
 
-	if (size < (filled + offset)) {
+	if (filled > size || offset > size - filled) {
 		MVX_LOG_PRINT(&mvx_log_if, MVX_LOG_WARNING,
 			      "Buffer plane too small. plane=%d, size=%zu, filled=%u, offset=%u.", plane, size, filled,
 			      offset);
