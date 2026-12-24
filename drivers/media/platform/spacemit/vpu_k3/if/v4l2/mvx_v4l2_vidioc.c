@@ -1301,7 +1301,9 @@ int mvx_v4l2_vidioc_qbuf(struct file *file, void *fh, struct v4l2_buffer *b)
 		return -EINVAL;
 	}
 
-	if ((b->flags & V4L2_BUF_FLAG_MVX_BUFFER_EPR) == V4L2_BUF_FLAG_MVX_BUFFER_EPR) {
+	/* Without planes, b->m.planes is still a value from user space. */
+	if ((b->flags & V4L2_BUF_FLAG_MVX_BUFFER_EPR) == V4L2_BUF_FLAG_MVX_BUFFER_EPR &&
+	    V4L2_TYPE_IS_MULTIPLANAR(b->type) && b->length > 0) {
 		vbuf = vb2_to_mvx_v4l2_buffer(vb);
 		buf = &vbuf->buf;
 		v4l2_general = (struct v4l2_core_buffer_header_general *)&b->m.planes[0].reserved[0];
