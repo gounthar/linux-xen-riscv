@@ -1506,13 +1506,13 @@ static void fw_bin_ready(struct mvx_fw_bin *bin, void *arg, bool same_thread)
 
 	session->csession = session->client_ops->register_session(session->client_ops, &session->isession);
 
-	mvx_dvfs_register_session(session, is_encoder(session));
-
 	if (IS_ERR(session->csession)) {
 		ret = PTR_ERR(session->csession);
 		send_event_error(session, ret);
 		goto put_fw_bin;
 	}
+
+	mvx_dvfs_register_session(session, is_encoder(session));
 
 	/* Construct the firmware instance. */
 	ret = mvx_fw_factory(&session->fw, bin, &session->mmu, session, session->client_ops, session->csession,
