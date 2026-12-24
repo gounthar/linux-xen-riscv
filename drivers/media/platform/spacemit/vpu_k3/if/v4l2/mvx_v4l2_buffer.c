@@ -203,6 +203,14 @@ static int update_mvx_flags(struct mvx_buffer *buf, struct vb2_buffer *b)
 			}
 			if (flags & V4L2_BUF_FLAG_KEYFRAME)
 				buf->flags |= MVX_BUFFER_EOF;
+			/*
+			 * V4L2 wants one whole frame per buffer for VP8 and VP9.
+			 * Neither format marks the frame boundaries in the
+			 * bitstream, so tell the firmware where a frame ends.
+			 */
+			if ((buf->format == MVX_FORMAT_VP8 || buf->format == MVX_FORMAT_VP9) &&
+			    get_bytesused(b) != 0)
+				buf->flags |= MVX_BUFFER_EOF;
 			if ((flags & V4L2_BUF_FLAG_MVX_CODEC_CONFIG) == V4L2_BUF_FLAG_MVX_CODEC_CONFIG)
 				buf->flags |= MVX_BUFFER_CODEC_CONFIG;
 		}
