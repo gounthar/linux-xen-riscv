@@ -365,7 +365,13 @@ static void gnttab_set_free(unsigned int start, unsigned int n)
 		gnttab_free_head = start;
 		gnttab_free_tail_ptr = &gnttab_free_head;
 	} else {
-		gnttab_entry(gnttab_last_free) = start;
+		/* gnttab_last_free is not free when the whole tail was allocated */
+		if (!gnttab_free_tail_ptr)
+			gnttab_free_tail_ptr = __gnttab_entry(gnttab_last_free);
+		if (*gnttab_free_tail_ptr == GNTTAB_LIST_END)
+			*gnttab_free_tail_ptr = start;
+		else
+			gnttab_entry(gnttab_last_free) = start;
 	}
 	gnttab_free_count += n;
 	gnttab_last_free = i;
@@ -769,9 +775,6 @@ static int grow_gnttab_list(unsigned int more_frames)
 	}
 
 	gnttab_set_free(gnttab_size, extra_entries);
-
-	if (!gnttab_free_tail_ptr)
-		gnttab_free_tail_ptr = __gnttab_entry(gnttab_size);
 
 	nr_grant_frames = new_nr_grant_frames;
 	gnttab_size += extra_entries;
