@@ -249,6 +249,7 @@ fw_bin_callback:
 	fw_bin->secure.securefw = securefw;
 
 	fw_bin_callback(fw_bin);
+	kobject_put(&fw_bin->kobj);
 }
 
 /**
@@ -307,6 +308,7 @@ fw_ready_callback:
 	fw_bin->nonsecure.fw = fw;
 
 	fw_bin_callback(fw_bin);
+	kobject_put(&fw_bin->kobj);
 }
 
 /**
@@ -413,6 +415,8 @@ static struct mvx_fw_bin *fw_bin_create(struct mvx_fw_cache *cache, enum mvx_for
 		goto free_fw_bin;
 	}
 
+	/* One reference for the caller, and one until the firmware is loaded. */
+	kobject_get(&fw_bin->kobj);
 	kobject_get(&fw_bin->kobj);
 
 	if (securevideo != false)
@@ -425,6 +429,7 @@ static struct mvx_fw_bin *fw_bin_create(struct mvx_fw_cache *cache, enum mvx_for
 	if (ret != 0) {
 		MVX_LOG_PRINT(&mvx_log_if, MVX_LOG_ERROR, "Failed to request firmware. filename=%s, securevideo=%d.",
 			      fw_bin->filename, securevideo);
+		kobject_put(&fw_bin->kobj);
 		kobject_put(&fw_bin->kobj);
 		goto free_fw_bin;
 	}
