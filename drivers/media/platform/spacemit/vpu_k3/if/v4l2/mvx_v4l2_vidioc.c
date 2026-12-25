@@ -479,6 +479,23 @@ static void buf_cleanup(struct vb2_buffer *b)
 }
 
 /**
+ * return_refused() - Return a buffer that the driver can't use to Vb2.
+ * @b:		Pointer to Vb2 buffer structure.
+ */
+static void return_refused(struct vb2_buffer *b)
+{
+	struct mvx_v4l2_buffer *vbuf = vb2_to_mvx_v4l2_buffer(b);
+
+	vbuf->refused = false;
+	if (vbuf->buf.flags & MVX_BUFFER_FRAME_NEED_REALLOC) {
+		vbuf->vb2_v4l2_buffer.flags |= V4L2_BUF_FLAG_MVX_BUFFER_NEED_REALLOC;
+		vb2_buffer_done(b, VB2_BUF_STATE_DONE);
+		return;
+	}
+	vb2_buffer_done(b, VB2_BUF_STATE_ERROR);
+}
+
+/**
  * start_streaming() - Start streaming for queue.
  * @q:		Pointer to a queue.
  * @cnt:	Amount of buffers already owned by a driver.
@@ -497,6 +514,7 @@ static int start_streaming(struct vb2_queue *q, unsigned int cnt)
 	struct mvx_v4l2_port *vport = vb2_get_drv_priv(q);
 	struct mvx_v4l2_session *vsession = vport->vsession;
 	struct mvx_session *session = &vsession->session;
+	unsigned int n;
 	int ret;
 
 	MVX_SESSION_VERBOSE(session, "v4l2: Start streaming. queue=%p, type=%u, cnt=%u.", q, q->type, cnt);
@@ -522,6 +540,10 @@ static int start_streaming(struct vb2_queue *q, unsigned int cnt)
 
 		WARN_ON(atomic_read(&q->owned_by_drv_count));
 	}
+
+	for (n = 0; ret == 0 && n < vb2_get_num_buffers(q); ++n)
+		if (q->bufs[n]->state == VB2_BUF_STATE_ACTIVE && vb2_to_mvx_v4l2_buffer(q->bufs[n])->refused)
+			return_refused(q->bufs[n]);
 
 	return ret;
 }
@@ -583,6 +605,7 @@ static void buf_queue(struct vb2_buffer *b)
 	int ret;
 
 	MVX_SESSION_VERBOSE(session, "v4l2: Queue buffer. b=%p, type=%u, index=%u.", b, b->type, b->index);
+	vbuf->refused = false;
 	vbuf->buf.format = vport->port->format;
 	ret = mvx_v4l2_buffer_set(vbuf, b);
 	if (ret != 0) {
@@ -595,22 +618,18 @@ static void buf_queue(struct vb2_buffer *b)
 	return;
 
 failed:
-	/*
-	 * After an error, start_streaming() will fail. Vb2 then keeps the
-	 * buffers and queues them again at the next STREAMON, so they may not
-	 * go into its list of finished buffers now.
-	 */
-	if (session->error != 0 && !vb2_start_streaming_called(q)) {
-		vb2_buffer_done(b, VB2_BUF_STATE_QUEUED);
-		return;
-	}
-	if (vbuf->buf.flags & MVX_BUFFER_FRAME_NEED_REALLOC) {
-		vbuf->vb2_v4l2_buffer.flags |= V4L2_BUF_FLAG_MVX_BUFFER_NEED_REALLOC;
+	if (vbuf->buf.flags & MVX_BUFFER_FRAME_NEED_REALLOC)
 		port->isreallocting = true;
-		vb2_buffer_done(b, VB2_BUF_STATE_DONE);
+	/*
+	 * If start_streaming() fails, Vb2 keeps the buffers and queues them
+	 * again at the next STREAMON, so they may not go into its list of
+	 * finished buffers before.
+	 */
+	if (!vb2_start_streaming_called(q)) {
+		vbuf->refused = true;
 		return;
 	}
-	vb2_buffer_done(b, VB2_BUF_STATE_ERROR);
+	return_refused(b);
 }
 
 /**

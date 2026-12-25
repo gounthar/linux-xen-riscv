@@ -57,11 +57,14 @@
  * @vb2_v4l2_buffer:	VB2 V4L2 buffer.
  * @buf:	MVX buffer.
  * @dentry:	Debug file system entry.
+ * @refused:	The driver refused the buffer before streaming started. Vb2 gets
+ *		it back when it's known if streaming starts.
  */
 struct mvx_v4l2_buffer {
 	struct vb2_v4l2_buffer vb2_v4l2_buffer;
 	struct mvx_buffer buf;
 	struct dentry *dentry;
+	bool refused;
 };
 
 /****************************************************************************
