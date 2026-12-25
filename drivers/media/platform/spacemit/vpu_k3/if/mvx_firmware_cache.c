@@ -612,6 +612,7 @@ int mvx_fw_cache_get(struct mvx_fw_cache *cache, enum mvx_format format, enum mv
 		     struct mvx_fw_event *event, struct mvx_hw_ver *hw_ver, bool securevideo)
 {
 	int ret;
+	const void *fw;
 	struct mvx_fw_bin *fw_bin;
 
 	/* Allocate a new firmware binary or get handle to existing object. */
@@ -628,9 +629,18 @@ int mvx_fw_cache_get(struct mvx_fw_cache *cache, enum mvx_format format, enum mv
 	/*
 	 * If the firmware binary has already been loaded, then the callback
 	 * routine can be called right away.
+	 * If loading it failed, nobody may read the notification list again.
 	 * Else the callback and argument is enqueued to the firmware
 	 * notification list.
 	 */
+	fw = fw_bin->securevideo != false ? (const void *)fw_bin->secure.securefw : fw_bin->nonsecure.fw;
+	if (IS_ERR(fw)) {
+		ret = PTR_ERR(fw);
+		mutex_unlock(&fw_bin->mutex);
+		mvx_fw_cache_put(cache, fw_bin);
+		return ret;
+	}
+
 	if ((fw_bin->securevideo != false && IS_ERR_OR_NULL(fw_bin->secure.securefw) == false)) {
 		mutex_unlock(&fw_bin->mutex);
 		event->fw_bin_ready(fw_bin, event->arg, true);
