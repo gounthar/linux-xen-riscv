@@ -1710,6 +1710,11 @@ static void watchdog_work(struct work_struct *work)
 	int ret;
 
 	mutex_lock(session->isession.mutex);
+
+	/* The firmware can be released while this work waits for the mutex. */
+	if (is_fw_loaded(session) == false)
+		goto put_session;
+
 	session->watchdog_count++;
 
 	MVX_SESSION_WARN(session, "Watchdog timeout. count=%u. is_encoder=%d. in_fmt=%d, out_fmt=%d",
@@ -1729,6 +1734,7 @@ static void watchdog_work(struct work_struct *work)
 		send_event_error(session, -ETIME);
 	}
 
+put_session:
 	ret = kref_put(&session->isession.kref, session->isession.release);
 	if (ret != 0)
 		return;
