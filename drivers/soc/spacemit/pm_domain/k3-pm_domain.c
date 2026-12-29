@@ -265,6 +265,20 @@ static int spacemit_handle_level_notfier_call(struct notifier_block *nb, unsigne
 	return 0;
 }
 
+static void spacemit_pd_free_qos(struct device *dev, struct per_device_qos *per_qos)
+{
+	if (per_qos->handle_clk)
+		pm_clk_destroy(dev);
+
+	while (per_qos->rgr_count > 0)
+		regulator_put(per_qos->rgr[--per_qos->rgr_count]);
+
+	dev_pm_qos_remove_request(&per_qos->req);
+	dev_pm_qos_remove_notifier(dev, &per_qos->notifier, DEV_PM_QOS_MAX_FREQUENCY);
+	list_del(&per_qos->qos_node);
+	kfree(per_qos);
+}
+
 static int spacemit_pd_attach_dev(struct generic_pm_domain *genpd, struct device *dev)
 {
 	int err, i = 0, count;
@@ -277,8 +291,11 @@ static int spacemit_pd_attach_dev(struct generic_pm_domain *genpd, struct device
 	 * per-device qos set
 	 * this feature enable the device drivers to dynamically modify the power
 	 * module taken over by PM domain driver
+	 *
+	 * Not devm: the driver core releases the managed resources of a device
+	 * before it detaches the device from its domain.
 	 */
-	per_qos = (struct per_device_qos *)devm_kzalloc(dev, sizeof(struct per_device_qos), GFP_KERNEL);
+	per_qos = kzalloc(sizeof(*per_qos), GFP_KERNEL);
 	if (!per_qos) {
 		pr_err(" allocate per device qos error\n");
 		return -ENOMEM;
@@ -297,20 +314,18 @@ static int spacemit_pd_attach_dev(struct generic_pm_domain *genpd, struct device
 		err = pm_clk_create(dev);
 		if (err) {
 			 dev_err(dev, "pm_clk_create failed %d\n", err);
-			 return err;
+			 goto free_qos;
 		}
+		per_qos->handle_clk = true;
 
 		while ((clk = of_clk_get(dev->of_node, i++)) && !IS_ERR(clk)) {
 			err = pm_clk_add_clk(dev, clk);
 			if (err) {
 				 dev_err(dev, "pm_clk_add_clk failed %d\n", err);
 				 clk_put(clk);
-				 pm_clk_destroy(dev);
-				 return err;
+				 goto free_qos;
 			}
 		}
-
-		per_qos->handle_clk = true;
 	}
 
 	/* parse the regulator */
@@ -323,18 +338,18 @@ static int spacemit_pd_attach_dev(struct generic_pm_domain *genpd, struct device
 				strings, count);
 			if (err < 0) {
 				pr_info("read string array vin-supplu-names error\n");
-				return err;
+				goto free_qos;
 			}
 
 			for (i = 0; i < count; ++i) {
-				per_qos->rgr[i] = devm_regulator_get(dev, strings[i]);
+				per_qos->rgr[i] = regulator_get(dev, strings[i]);
 				if (IS_ERR(per_qos->rgr[i])) {
 					pr_err("regulator supply %s, get failed\n", strings[i]);
-					return PTR_ERR(per_qos->rgr[i]);
+					err = PTR_ERR(per_qos->rgr[i]);
+					goto free_qos;
 				}
+				per_qos->rgr_count++;
 			}
-
-			per_qos->rgr_count = count;
 		}
 
 		per_qos->handle_regulator = true;
@@ -346,11 +361,16 @@ static int spacemit_pd_attach_dev(struct generic_pm_domain *genpd, struct device
 	list_for_each_entry(pos, &spd->qos_head, qos_node) {
 		if (per_qos->handle_pm_domain != pos->handle_pm_domain) {
 			pr_err("all the devices in this power domain must has the same 'pwr-domain,pm-runtime,no-sleep' perporty\n");
-			return -EINVAL;
+			err = -EINVAL;
+			goto free_qos;
 		}
 	}
 
 	return 0;
+
+free_qos:
+	spacemit_pd_free_qos(dev, per_qos);
+	return err;
 }
 
 static void spacemit_pd_detach_dev(struct generic_pm_domain *genpd, struct device *dev)
@@ -359,22 +379,11 @@ static void spacemit_pd_detach_dev(struct generic_pm_domain *genpd, struct devic
 	struct spacemit_pm_domain *spd = container_of(genpd, struct spacemit_pm_domain, genpd);
 
 	list_for_each_entry(pos, &spd->qos_head, qos_node) {
-		if (pos->dev == dev)
-			break;
+		if (pos->dev == dev) {
+			spacemit_pd_free_qos(dev, pos);
+			return;
+		}
 	}
-
-	if (pos->handle_clk)
-		pm_clk_destroy(dev);
-
-	if (pos->handle_regulator) {
-		while (--pos->rgr_count >= 0)
-			devm_regulator_put(pos->rgr[pos->rgr_count]);
-	}
-
-	dev_pm_qos_remove_request(&pos->req);
-	dev_pm_qos_remove_notifier(dev, &pos->notifier, DEV_PM_QOS_MAX_FREQUENCY);
-	list_del(&pos->qos_node);
-	devm_kfree(dev, pos);
 }
 
 static int spacemit_genpd_stop(struct device *dev)
