@@ -17,6 +17,7 @@
 #include <linux/clk.h>
 #include <linux/regmap.h>
 #include <linux/platform_device.h>
+#include <linux/cleanup.h>
 #include <linux/pm_qos.h>
 #include <linux/mfd/syscon.h>
 #include <linux/spinlock_types.h>
@@ -71,6 +72,8 @@ struct spacemit_pm_domain {
 	 * manageing the device-drivers power qos
 	 */
 	struct list_head qos_head;
+	/* protects qos_head: genpd attaches and detaches devices without its lock */
+	spinlock_t qos_lock;
 };
 
 struct spacemit_pmu {
@@ -160,28 +163,51 @@ static int rpmi_domain_handle_state(struct spacemit_pm_domain *spd, bool enable)
 	return 0;
 }
 
+/*
+ * The power domain is switched only if every device in it leaves that to this
+ * driver, and none of them asks to keep it as it is.
+ */
+static bool spacemit_pd_may_switch(struct spacemit_pm_domain *spd)
+{
+	struct per_device_qos *pos;
+	bool ret = true;
+
+	guard(spinlock_irqsave)(&spd->qos_lock);
+
+	list_for_each_entry(pos, &spd->qos_head, qos_node) {
+		if (!pos->handle_pm_domain ||
+		    (pos->level & DEV_PM_QOS_PM_DOMAIN_GATE) == 0) {
+			ret = false;
+			break;
+		}
+	}
+
+	return ret;
+}
+
+/* The entry stays valid as long as dev is attached to the domain */
+static struct per_device_qos *spacemit_pd_find_qos(struct spacemit_pm_domain *spd,
+						   struct device *dev)
+{
+	struct per_device_qos *pos;
+
+	guard(spinlock_irqsave)(&spd->qos_lock);
+
+	list_for_each_entry(pos, &spd->qos_head, qos_node) {
+		if (pos->dev == dev)
+			return pos;
+	}
+
+	return NULL;
+}
+
 static int spacemit_pd_power_off(struct generic_pm_domain *domain)
 {
 	int loop, ret;
-	struct per_device_qos *pos;
 	struct spacemit_pm_domain *spd = container_of(domain, struct spacemit_pm_domain, genpd);
 
-	/**
-	 * if all the devices in this power domain don't want the pm-domain driver taker over
-	 * the power-domian' on/off, return directly.
-	 */
-	list_for_each_entry(pos, &spd->qos_head, qos_node) {
-		if (!pos->handle_pm_domain)
-			return 0;
-	}
-
-	/**
-	 * as long as there is one device don't want to on/off this power-domain, just return
-	 */
-	list_for_each_entry(pos, &spd->qos_head, qos_node) {
-		if ((pos->level & DEV_PM_QOS_PM_DOMAIN_GATE) == 0)
-			return 0;
-	}
+	if (!spacemit_pd_may_switch(spd))
+		return 0;
 
 	if (spd->pm_index == PM_DUMMY_SWITCH_INDEX)
 		goto _disable_regulator;
@@ -208,25 +234,10 @@ _disable_regulator:
 static int spacemit_pd_power_on(struct generic_pm_domain *domain)
 {
 	int loop, ret;
-	struct per_device_qos *pos;
 	struct spacemit_pm_domain *spd = container_of(domain, struct spacemit_pm_domain, genpd);
 
-	/**
-	 * if all the devices in this power domain don't want the pm-domain driver taker over
-	 * the power-domian' on/off, return directly.
-	 * */
-	list_for_each_entry(pos, &spd->qos_head, qos_node) {
-		if (!pos->handle_pm_domain)
-			return 0;
-	}
-
-	/**
-	 * as long as there is one device don't want to on/off this power-domain, just return
-	 */
-	list_for_each_entry(pos, &spd->qos_head, qos_node) {
-		if ((pos->level & DEV_PM_QOS_PM_DOMAIN_GATE) == 0)
-			return 0;
-	}
+	if (!spacemit_pd_may_switch(spd))
+		return 0;
 
 	/* enable the supply */
 	for (loop = 0; loop < spd->rgr_count; ++loop) {
@@ -265,8 +276,12 @@ static int spacemit_handle_level_notfier_call(struct notifier_block *nb, unsigne
 	return 0;
 }
 
-static void spacemit_pd_free_qos(struct device *dev, struct per_device_qos *per_qos)
+static void spacemit_pd_free_qos(struct spacemit_pm_domain *spd, struct device *dev,
+				 struct per_device_qos *per_qos)
 {
+	scoped_guard(spinlock_irqsave, &spd->qos_lock)
+		list_del(&per_qos->qos_node);
+
 	if (per_qos->handle_clk)
 		pm_clk_destroy(dev);
 
@@ -275,7 +290,6 @@ static void spacemit_pd_free_qos(struct device *dev, struct per_device_qos *per_
 
 	dev_pm_qos_remove_request(&per_qos->req);
 	dev_pm_qos_remove_notifier(dev, &per_qos->notifier, DEV_PM_QOS_MAX_FREQUENCY);
-	list_del(&per_qos->qos_node);
 	kfree(per_qos);
 }
 
@@ -303,7 +317,11 @@ static int spacemit_pd_attach_dev(struct generic_pm_domain *genpd, struct device
 
 	per_qos->dev = dev;
 	INIT_LIST_HEAD(&per_qos->qos_node);
-	list_add(&per_qos->qos_node, &spd->qos_head);
+	/* before the list: power_on and power_off read it */
+	per_qos->handle_pm_domain = !of_property_read_bool(dev->of_node,
+							   "pwr-domain,pm-runtime,no-sleep");
+	scoped_guard(spinlock_irqsave, &spd->qos_lock)
+		list_add(&per_qos->qos_node, &spd->qos_head);
 	per_qos->notifier.notifier_call = spacemit_handle_level_notfier_call;
 
 	dev_pm_qos_add_notifier(dev, &per_qos->notifier, DEV_PM_QOS_MAX_FREQUENCY);
@@ -355,21 +373,22 @@ static int spacemit_pd_attach_dev(struct generic_pm_domain *genpd, struct device
 		per_qos->handle_regulator = true;
 	}
 
-	if (!of_property_read_bool(dev->of_node, "pwr-domain,pm-runtime,no-sleep"))
-		per_qos->handle_pm_domain = true;
-
-	list_for_each_entry(pos, &spd->qos_head, qos_node) {
-		if (per_qos->handle_pm_domain != pos->handle_pm_domain) {
-			pr_err("all the devices in this power domain must has the same 'pwr-domain,pm-runtime,no-sleep' perporty\n");
-			err = -EINVAL;
-			goto free_qos;
+	err = 0;
+	scoped_guard(spinlock_irqsave, &spd->qos_lock) {
+		list_for_each_entry(pos, &spd->qos_head, qos_node) {
+			if (per_qos->handle_pm_domain != pos->handle_pm_domain)
+				err = -EINVAL;
 		}
+	}
+	if (err) {
+		pr_err("all the devices in this power domain must has the same 'pwr-domain,pm-runtime,no-sleep' perporty\n");
+		goto free_qos;
 	}
 
 	return 0;
 
 free_qos:
-	spacemit_pd_free_qos(dev, per_qos);
+	spacemit_pd_free_qos(spd, dev, per_qos);
 	return err;
 }
 
@@ -378,12 +397,9 @@ static void spacemit_pd_detach_dev(struct generic_pm_domain *genpd, struct devic
 	struct per_device_qos *pos;
 	struct spacemit_pm_domain *spd = container_of(genpd, struct spacemit_pm_domain, genpd);
 
-	list_for_each_entry(pos, &spd->qos_head, qos_node) {
-		if (pos->dev == dev) {
-			spacemit_pd_free_qos(dev, pos);
-			return;
-		}
-	}
+	pos = spacemit_pd_find_qos(spd, dev);
+	if (pos)
+		spacemit_pd_free_qos(spd, dev, pos);
 }
 
 static int spacemit_genpd_stop(struct device *dev)
@@ -393,10 +409,9 @@ static int spacemit_genpd_stop(struct device *dev)
 	struct generic_pm_domain *pd = pd_to_genpd(dev->pm_domain);
 	struct spacemit_pm_domain *spd = container_of(pd, struct spacemit_pm_domain, genpd);
 
-	list_for_each_entry(pos, &spd->qos_head, qos_node) {
-		if (pos->dev == dev)
-			break;
-	}
+	pos = spacemit_pd_find_qos(spd, dev);
+	if (!pos)
+		return 0;
 
 	/* disable the clk */
 	if ((pos->level & DEV_PM_QOS_CLK_GATE) && pos->handle_clk)
@@ -422,10 +437,9 @@ static int spacemit_genpd_start(struct device *dev)
 	struct generic_pm_domain *pd = pd_to_genpd(dev->pm_domain);
 	struct spacemit_pm_domain *spd = container_of(pd, struct spacemit_pm_domain, genpd);
 
-	list_for_each_entry(pos, &spd->qos_head, qos_node) {
-		if (pos->dev == dev)
-			break;
-	}
+	pos = spacemit_pd_find_qos(spd, dev);
+	if (!pos)
+		return 0;
 
 	if (pos->handle_regulator && (pos->level & DEV_PM_QOS_REGULATOR_GATE)) {
 		for (loop = 0; loop < pos->rgr_count; ++loop) {
@@ -491,6 +505,7 @@ static int spacemit_pm_add_one_domain(struct spacemit_pmu *pmu, struct device_no
 	}
 
 	INIT_LIST_HEAD(&pd->qos_head);
+	spin_lock_init(&pd->qos_lock);
 
 	pd->genpd.name = kbasename(node->full_name);
 	pd->genpd.power_off = spacemit_pd_power_off;
