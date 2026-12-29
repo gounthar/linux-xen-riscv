@@ -44,9 +44,15 @@ int mvx_pm_runtime_get_sync(struct device *dev)
 	ctx = dev_get_drvdata(dev);
 
 	mutex_lock(&ctx->pm_mutex);
-	ret = pm_runtime_get_sync(dev);
+	ret = pm_runtime_resume_and_get(dev);
 	if (ret < 0)
 		MVX_LOG_PRINT(&mvx_log_dev, MVX_LOG_WARNING, "PM runtime get sync failed! ret=%d", ret);
+	/*
+	 * The codec did not reset, now or in an earlier try (-EINVAL). Clear the
+	 * error, so that the next user tries again.
+	 */
+	if (ret == -EIO || ret == -EINVAL)
+		pm_runtime_set_suspended(dev);
 
 	mutex_unlock(&ctx->pm_mutex);
 	return ret;

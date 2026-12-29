@@ -505,24 +505,20 @@ static int mvx_pdev_remove(struct platform_device *pdev)
 }
 
 #ifdef CONFIG_PM
-static void reset_hw(struct device *dev)
+static int reset_hw(struct device *dev)
 {
-	uint32_t ncores;
-	uint32_t corelsid_mask;
-	struct mvx_dev_ctx *ctx;
-	ctx = dev_get_drvdata(dev);
+	struct mvx_dev_ctx *ctx = dev_get_drvdata(dev);
 
-	if (ctx->hwreg.registers != NULL) {
-		ncores = mvx_hwreg_read(&ctx->hwreg, MVX_HWREG_NCORES);
-		corelsid_mask = 0;
-		for (; ncores > 0; --ncores) {
-			corelsid_mask = (corelsid_mask << 4) | 0xF;
-		}
-		mvx_hwreg_write(&ctx->hwreg, MVX_HWREG_RESET, 1);
-		while (corelsid_mask != mvx_hwreg_read(&ctx->hwreg, MVX_HWREG_CORELSID)) {
-		}
-		mvx_hwreg_write(&ctx->hwreg, MVX_HWREG_CLKFORCE, 0);
-	}
+	/* Nothing to reset before probe() knows the codec. */
+	if (ctx->hwreg.registers == NULL || ctx->ncores == 0)
+		return 0;
+
+	if (!mvx_lsid_reset_codec(ctx))
+		return -EIO;
+
+	mvx_hwreg_write(&ctx->hwreg, MVX_HWREG_CLKFORCE, 0);
+
+	return 0;
 }
 
 static void mvx_pm_disable_clk(struct device *dev)
@@ -613,11 +609,15 @@ static int mvx_pm_runtime_suspend(struct device *dev)
 
 static int mvx_pm_runtime_resume(struct device *dev)
 {
+	int ret;
+
 	MVX_LOG_PRINT(&mvx_log_dev, MVX_LOG_INFO, "mvx_pm_runtime_resume");
 	mvx_pm_enable_clk(dev);
-	reset_hw(dev);
+	ret = reset_hw(dev);
+	if (ret != 0)
+		mvx_pm_disable_clk(dev);
 
-	return 0;
+	return ret;
 }
 
 static int mvx_pm_runtime_idle(struct device *dev)

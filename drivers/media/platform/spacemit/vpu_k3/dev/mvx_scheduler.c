@@ -168,7 +168,9 @@ static void sched_task(struct work_struct *ws)
 	LIST_HEAD(notify_list);
 	int ret;
 
-	mvx_pm_runtime_get_sync(sched->dev);
+	/* Every session keeps the codec on, so this only fails without one. */
+	if (mvx_pm_runtime_get_sync(sched->dev) < 0)
+		return;
 	ret = mutex_lock_interruptible(&sched->mutex);
 	if (ret != 0) {
 		mvx_pm_runtime_put_sync(sched->dev);
@@ -595,7 +597,9 @@ void mvx_sched_print_debug(struct mvx_sched *sched, struct mvx_sched_session *se
 	unsigned int i;
 	int ret;
 
-	mvx_pm_runtime_get_sync(sched->dev);
+	/* Every session keeps the codec on, so this only fails without one. */
+	if (mvx_pm_runtime_get_sync(sched->dev) < 0)
+		return;
 
 	ret = mutex_lock_interruptible(&sched->mutex);
 	if (ret != 0) {

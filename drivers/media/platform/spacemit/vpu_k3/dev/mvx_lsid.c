@@ -108,6 +108,40 @@ static bool wait_reset(struct mvx_hwreg *hwreg, uint32_t idle)
 }
 
 /**
+ * mvx_lsid_reset_codec() - Reset the codec, if needed with its reset line.
+ * @ctx:	Device context.
+ *
+ * Return: true if the codec is idle.
+ */
+bool mvx_lsid_reset_codec(struct mvx_dev_ctx *ctx)
+{
+	uint32_t idle = 0;
+	uint32_t i;
+
+	/* Not read from the codec: it may not answer any more. */
+	for (i = ctx->ncores; i > 0; i--)
+		idle = (idle << MVE_CORELSID_LSID_BITS) | MVX_CORELSID_LSID_MASK;
+
+	if (wait_reset(&ctx->hwreg, idle))
+		return true;
+
+	MVX_LOG_PRINT(&mvx_log_dev, MVX_LOG_WARNING, "The codec does not reset, use the reset line.");
+	/* The interrupt handler reads registers of the codec. */
+	disable_irq(ctx->irq);
+	if (reset_control_assert(ctx->rst) != 0)
+		MVX_LOG_PRINT(&mvx_log_dev, MVX_LOG_ERROR, "Cannot assert the reset line.");
+	usleep_range(10, 50);
+	reset_control_deassert(ctx->rst);
+	usleep_range(10, 50);
+	enable_irq(ctx->irq);
+	if (wait_reset(&ctx->hwreg, idle))
+		return true;
+
+	MVX_LOG_PRINT(&mvx_log_dev, MVX_LOG_ERROR, "The codec stays busy after a reset.");
+	return false;
+}
+
+/**
  * terminate() - Terminate the job of an LSID.
  *
  * The caller holds the mutex of the scheduler, so don't wait forever for a
@@ -125,7 +159,6 @@ static bool terminate(struct mvx_lsid *lsid)
 	struct mvx_hwreg *hwreg = lsid->hwreg;
 	unsigned long timeout = jiffies + msecs_to_jiffies(1000);
 	uint32_t jobqueue = 0;
-	uint32_t idle = 0;
 	uint32_t i;
 
 	mvx_hwreg_write_lsid(hwreg, lsid->lsid, MVX_HWREG_TERMINATE, 1);
@@ -140,23 +173,7 @@ static bool terminate(struct mvx_lsid *lsid)
 reset:
 	MVX_LOG_PRINT(&mvx_log_dev, MVX_LOG_WARNING, "LSID does not terminate, reset the codec. lsid=%u.", lsid->lsid);
 
-	/* Not read from the codec: it may not answer any more. */
-	for (i = ctx->ncores; i > 0; i--)
-		idle = (idle << MVE_CORELSID_LSID_BITS) | MVX_CORELSID_LSID_MASK;
-
-	if (!wait_reset(hwreg, idle)) {
-		MVX_LOG_PRINT(&mvx_log_dev, MVX_LOG_WARNING, "The codec does not reset, use the reset line.");
-		/* The interrupt handler reads registers of the codec. */
-		disable_irq(ctx->irq);
-		if (reset_control_assert(ctx->rst) != 0)
-			MVX_LOG_PRINT(&mvx_log_dev, MVX_LOG_ERROR, "Cannot assert the reset line.");
-		usleep_range(10, 50);
-		reset_control_deassert(ctx->rst);
-		usleep_range(10, 50);
-		enable_irq(ctx->irq);
-		if (!wait_reset(hwreg, idle))
-			MVX_LOG_PRINT(&mvx_log_dev, MVX_LOG_ERROR, "The codec stays busy after a reset.");
-	}
+	mvx_lsid_reset_codec(ctx);
 
 	for (i = 0; i < MVE_JOBQUEUE_NJOBS; i++)
 		jobqueue = set_lsid_ncores(jobqueue, i, MVE_JOBQUEUE_JOB_INVALID, ctx->ncores);

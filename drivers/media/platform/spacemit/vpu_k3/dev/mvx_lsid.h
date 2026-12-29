@@ -49,6 +49,7 @@
  ****************************************************************************/
 
 struct device;
+struct mvx_dev_ctx;
 struct mvx_hwreg;
 struct mvx_sched_session;
 
@@ -150,6 +151,16 @@ void mvx_lsid_flush_mmu(struct mvx_lsid *lsid);
  * @lsid:	Pointer to LSID object.
  */
 void mvx_lsid_terminate(struct mvx_lsid *lsid);
+
+/**
+ * mvx_lsid_reset_codec() - Reset the codec, if needed with its reset line.
+ * @ctx:	Device context.
+ *
+ * This ends the jobs of all sessions. The caller must be able to sleep.
+ *
+ * Return: true if the codec is idle.
+ */
+bool mvx_lsid_reset_codec(struct mvx_dev_ctx *ctx);
 
 /**
  * mvx_lsid_jobqueue_remove() - Remove LSID from job queue.
