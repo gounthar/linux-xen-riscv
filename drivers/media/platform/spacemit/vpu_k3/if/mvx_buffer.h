@@ -223,6 +223,7 @@ struct mvx_corrupt_buffer {
 #define MVX_BUFFER_FRAME_FLAG_ROI 0x00080000	 /* This buffer has a roi region */
 
 #define MVX_BUFFER_FRAME_NEED_REALLOC 0x00100000 /* This buffer needs realloc */
+#define MVX_BUFFER_SOURCE_CHANGE 0x00200000 /* Empty buffer after the last frame before a new resolution */
 
 #define MVX_BUFFER_FRAME_FLAG_IFRAME 0x20000000
 #define MVX_BUFFER_FRAME_FLAG_PFRAME 0x40000000

@@ -105,6 +105,9 @@ enum mvx_session_event {
  * @is_flushing:	Set true when port is waiting for a fw flush confirm.
  * @flushed:		Port has been flushed an no buffers have been queued.
  * @interlaced:		True if frames are interlaced.
+ * @stream_width:	Width that the client uses, from its last stream on.
+ * @stream_height:	Height that the client uses, from its last stream on.
+ * @last_pending:	The client waits for a last buffer after a source change.
  */
 struct mvx_session_port {
 	enum mvx_format format;
@@ -125,6 +128,9 @@ struct mvx_session_port {
 	bool resume_pending;
 	bool flushed;
 	bool interlaced;
+	unsigned int stream_width;
+	unsigned int stream_height;
+	bool last_pending;
 	unsigned int scaling_shift;
 	struct mvx_roi_config roi_config_queue[MVX_ROI_QP_NUMS];
 	int qp_queue[MVX_ROI_QP_NUMS];

@@ -389,7 +389,7 @@ static int update_vb2_flags(struct mvx_v4l2_buffer *vbuf)
 
 	b->flags &= ~(V4L2_BUF_FLAG_ERROR | V4L2_BUF_FLAG_KEYFRAME | V4L2_BUF_FLAG_LAST);
 
-	if (buf->flags & MVX_BUFFER_EOS)
+	if (buf->flags & (MVX_BUFFER_EOS | MVX_BUFFER_SOURCE_CHANGE))
 		b->flags |= V4L2_BUF_FLAG_LAST;
 
 	if ((buf->flags & MVX_BUFFER_EOF) && (buf->flags & MVX_BUFFER_FRAME_FLAG_IFRAME))

@@ -1394,7 +1394,10 @@ int mvx_v4l2_vidioc_dqbuf(struct file *file, void *fh, struct v4l2_buffer *b)
 	if (ret != 0)
 		goto unlock_mutex;
 
-	if ((dir == MVX_DIR_OUTPUT) && (b->flags & V4L2_BUF_FLAG_LAST)) {
+	/* The last buffer before a new resolution doesn't end the stream. */
+	vbuf = vb2_to_mvx_v4l2_buffer(vport->vb2_queue.bufs[b->index]);
+	if ((dir == MVX_DIR_OUTPUT) && (b->flags & V4L2_BUF_FLAG_LAST) &&
+	    !(vbuf->buf.flags & MVX_BUFFER_SOURCE_CHANGE)) {
 		const struct v4l2_event event = {.type = V4L2_EVENT_EOS};
 		v4l2_event_queue_fh(&vsession->fh, &event);
 	}

@@ -1961,6 +1961,36 @@ int mvx_session_set_format(struct mvx_session *session, enum mvx_direction dir, 
 	return 0;
 }
 
+/**
+ * send_source_change_buffer() - Mark the end of the frames before a new
+ *				 resolution.
+ *
+ * The stateful decoder API wants V4L2_BUF_FLAG_LAST on the last buffer from
+ * before a source change. The frames are already with the client when the
+ * firmware confirms the flush, so send an empty buffer with the flag. Do it
+ * after the event, or a client that is draining takes it for the end of the
+ * stream. Without a free buffer, mvx_session_qbuf() comes back here.
+ */
+static void send_source_change_buffer(struct mvx_session *session)
+{
+	struct mvx_session_port *port = &session->port[MVX_DIR_OUTPUT];
+	struct mvx_buffer *buf;
+
+	if (port->last_pending == false || port->seq_flush == false || port->is_flushing != false ||
+	    list_empty(&port->buffer_queue) != false)
+		return;
+
+	buf = list_first_entry(&port->buffer_queue, struct mvx_buffer, head);
+	list_del(&buf->head);
+
+	mvx_buffer_clear(buf);
+	buf->flags |= MVX_BUFFER_SOURCE_CHANGE;
+
+	port->last_pending = false;
+
+	session->event(session, MVX_SESSION_EVENT_BUFFER, buf);
+}
+
 int mvx_session_qbuf(struct mvx_session *session, enum mvx_direction dir, struct mvx_buffer *buf)
 {
 	int ret;
@@ -1970,6 +2000,8 @@ int mvx_session_qbuf(struct mvx_session *session, enum mvx_direction dir, struct
 	if (is_fw_loaded(session) == false || session->port[dir].is_flushing != false ||
 	    session->port[dir].seq_flush != false) {
 		list_add_tail(&buf->head, &session->port[dir].buffer_queue);
+		if (dir == MVX_DIR_OUTPUT)
+			send_source_change_buffer(session);
 		return 0;
 	}
 
@@ -2009,6 +2041,10 @@ int mvx_session_resume_output(struct mvx_session *session)
 	MVX_SESSION_INFO(session, "Resume output after the source change.");
 	port->seq_flush = false;
 	port->resume_pending = false;
+	/* The client goes on with the new size. */
+	port->stream_width = port->width;
+	port->stream_height = port->height;
+	port->last_pending = false;
 	ret = queue_pending_buffers(session, MVX_DIR_OUTPUT);
 	if (ret != 0)
 		return ret;
@@ -2080,6 +2116,9 @@ int mvx_session_streamon(struct mvx_session *session, enum mvx_direction dir)
 		return 0;
 
 	session->port[dir].stream_on = true;
+	session->port[dir].stream_width = session->port[dir].width;
+	session->port[dir].stream_height = session->port[dir].height;
+	session->port[dir].last_pending = false;
 
 	/* Check that both ports are stream on. */
 	if (!is_stream_on(session))
@@ -2227,6 +2266,7 @@ dequeue_buffers:
 	/* Return buffers in pending queue. */
 	port->seq_flush = false;
 	port->resume_pending = false;
+	port->last_pending = false;
 	list_for_each_entry_safe(buf, tmp, &port->buffer_queue, head)
 	{
 		list_del(&buf->head);
@@ -2549,7 +2589,14 @@ void mvx_session_irq(struct mvx_if_session *isession)
 	if (output->isallocparam == false && output->isreallocting == true) {
 		output->isallocparam = true;
 		session->event(session, MVX_SESSION_EVENT_PORT_CHANGED, (void *)MVX_DIR_OUTPUT);
+
+		/* With the same size, the client may go on without a restart. */
+		if (is_encoder(session) == false && output->stream_on != false &&
+		    (output->width != output->stream_width || output->height != output->stream_height))
+			output->last_pending = true;
 	}
+
+	send_source_change_buffer(session);
 
 #ifdef MVX_FW_DEBUG_ENABLE
 	ret = session->fw.ops.handle_fw_ram_print(&session->fw);
