@@ -720,6 +720,10 @@ void mvx_sched_terminate(struct mvx_sched *sched, struct mvx_sched_session *sess
 		}
 	}
 
+	/* Another session may wait for the LSID that is free now. */
+	if (!list_empty(&sched->pending))
+		queue_work(sched->sched_queue, &sched->sched_task);
+
 	mutex_unlock(&sched->mutex);
 }
 
