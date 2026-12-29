@@ -536,7 +536,6 @@ static void cache_release(struct kobject *kobj)
 {
 	struct mvx_fw_cache *cache = kobj_to_fw_cache(kobj);
 
-	kthread_stop(cache->cache_thread);
 	kobject_put(cache->kobj_parent);
 }
 
@@ -546,15 +545,14 @@ static struct kobj_type cache_ktype = {
 	.default_groups = cache_groups
 };
 
-static void cache_update(struct mvx_fw_cache *cache)
+/* Free the firmware binaries that nobody uses. Returns true when none is left. */
+static bool cache_update(struct mvx_fw_cache *cache)
 {
 	struct mvx_fw_bin *fw_bin;
 	struct mvx_fw_bin *tmp;
-	int ret;
+	bool empty;
 
-	ret = mutex_lock_interruptible(&cache->mutex);
-	if (ret != 0)
-		return;
+	mutex_lock(&cache->mutex);
 
 	list_for_each_entry_safe(fw_bin, tmp, &cache->fw_bin_list, cache_head) {
 		int ref;
@@ -564,7 +562,10 @@ static void cache_update(struct mvx_fw_cache *cache)
 			kobject_put(&fw_bin->kobj);
 	}
 
+	empty = list_empty(&cache->fw_bin_list);
 	mutex_unlock(&cache->mutex);
+
+	return empty;
 }
 
 static int cache_thread(void *v)
@@ -606,12 +607,25 @@ int mvx_fw_cache_construct(struct mvx_fw_cache *cache, struct device *dev, struc
 	return 0;
 
 kobj_put:
+	/* cache_release() drops the reference to the parent. */
 	kobject_put(&cache->kobj);
-	kobject_put(cache->kobj_parent);
 	return -EFAULT;
 }
 
-void mvx_fw_cache_destruct(struct mvx_fw_cache *cache) { kobject_put(&cache->kobj); }
+void mvx_fw_cache_destruct(struct mvx_fw_cache *cache)
+{
+	/*
+	 * Every firmware binary holds a reference to the cache. If the thread
+	 * freed the last binary after the put below, it would release the cache
+	 * that it works on, so stop it first and free the binaries here. One
+	 * that is still loading or in use goes when its user is done.
+	 */
+	kthread_stop(cache->cache_thread);
+	while (!cache_update(cache))
+		msleep(20);
+
+	kobject_put(&cache->kobj);
+}
 
 int mvx_fw_cache_get(struct mvx_fw_cache *cache, enum mvx_format format, enum mvx_direction dir,
 		     struct mvx_fw_event *event, struct mvx_hw_ver *hw_ver, bool securevideo)
