@@ -301,6 +301,11 @@ static int mvx_dev_probe(struct device *dev, struct resource *iores, struct reso
 
 	ctx->dev = dev;
 	ctx->clock = devm_clk_get(dev, NULL);
+	if (IS_ERR(ctx->clock)) {
+		ret = PTR_ERR(ctx->clock);
+		devm_kfree(dev, ctx);
+		return ret;
+	}
 	mutex_init(&ctx->pm_mutex);
 
 	dev_set_drvdata(dev, ctx);
@@ -312,8 +317,11 @@ static int mvx_dev_probe(struct device *dev, struct resource *iores, struct reso
 
 	/*handle reset for k1x*/
 	ctx->rst = devm_reset_control_get_optional_exclusive(dev, NULL);
-	if (IS_ERR(ctx->rst))
-		goto exit_reset;
+	if (IS_ERR(ctx->rst)) {
+		ret = PTR_ERR(ctx->rst);
+		pm_runtime_put_sync(ctx->dev);
+		goto free_ctx;
+	}
 
 	reset_control_deassert(ctx->rst);
 
@@ -333,8 +341,10 @@ static int mvx_dev_probe(struct device *dev, struct resource *iores, struct reso
 
 	/* Create if context. */
 	ctx->if_ops = mvx_if_create(dev, &ctx->client_ops, ctx);
-	if (IS_ERR(ctx->if_ops))
+	if (IS_ERR(ctx->if_ops)) {
+		ret = PTR_ERR(ctx->if_ops);
 		goto runtime_put;
+	}
 
 	/* Create debugfs entry */
 	if (IS_ENABLED(CONFIG_DEBUG_FS)) {
@@ -411,10 +421,10 @@ destroy_if:
 runtime_put:
 	pm_runtime_put_sync(ctx->dev);
 
-exit_reset:
 	reset_control_assert(ctx->rst);
 
 free_ctx:
+	mvx_dvfs_deinit(dev);
 	devm_kfree(dev, ctx);
 
 	return ret;
