@@ -33,8 +33,11 @@
  * Includes
  ****************************************************************************/
 
+#include <linux/delay.h>
 #include <linux/device.h>
+#include <linux/interrupt.h>
 #include <linux/of.h>
+#include "mvx_dev.h"
 #include "mvx_if.h"
 #include "mvx_hwreg.h"
 #include "mvx_lsid.h"
@@ -85,9 +88,96 @@ static uint32_t set_lsid_ncores(uint32_t reg, unsigned int nr, unsigned int lsid
 	return reg;
 }
 
+/**
+ * wait_reset() - Reset the codec and wait until no core has a job.
+ *
+ * Return: true if the codec is idle.
+ */
+static bool wait_reset(struct mvx_hwreg *hwreg, uint32_t idle)
+{
+	unsigned long timeout = jiffies + msecs_to_jiffies(1000);
+
+	mvx_hwreg_write(hwreg, MVX_HWREG_RESET, 1);
+	while (mvx_hwreg_read(hwreg, MVX_HWREG_CORELSID) != idle) {
+		if (time_after(jiffies, timeout))
+			return false;
+		usleep_range(10, 50);
+	}
+
+	return true;
+}
+
+/**
+ * terminate() - Terminate the job of an LSID.
+ *
+ * The caller holds the mutex of the scheduler, so don't wait forever for a
+ * codec that hangs. The memory of the session is freed next and the cores may
+ * still write to it, so reset the codec, with its external reset line if it
+ * doesn't answer. That ends the jobs of the other sessions too, their
+ * watchdogs report it. It also clears the MMU setup of their LSIDs, so free
+ * all LSIDs: they have to be mapped again before they get a job.
+ *
+ * Return: true if the codec had to be reset.
+ */
+static bool terminate(struct mvx_lsid *lsid)
+{
+	struct mvx_dev_ctx *ctx = dev_get_drvdata(lsid->dev);
+	struct mvx_hwreg *hwreg = lsid->hwreg;
+	unsigned long timeout = jiffies + msecs_to_jiffies(1000);
+	uint32_t jobqueue = 0;
+	uint32_t idle = 0;
+	uint32_t i;
+
+	mvx_hwreg_write_lsid(hwreg, lsid->lsid, MVX_HWREG_TERMINATE, 1);
+	while (mvx_hwreg_read_lsid(hwreg, lsid->lsid, MVX_HWREG_TERMINATE) != 0) {
+		if (time_after(jiffies, timeout))
+			goto reset;
+		usleep_range(10, 50);
+	}
+
+	return false;
+
+reset:
+	MVX_LOG_PRINT(&mvx_log_dev, MVX_LOG_WARNING, "LSID does not terminate, reset the codec. lsid=%u.", lsid->lsid);
+
+	/* Not read from the codec: it may not answer any more. */
+	for (i = ctx->ncores; i > 0; i--)
+		idle = (idle << MVE_CORELSID_LSID_BITS) | MVX_CORELSID_LSID_MASK;
+
+	if (!wait_reset(hwreg, idle)) {
+		MVX_LOG_PRINT(&mvx_log_dev, MVX_LOG_WARNING, "The codec does not reset, use the reset line.");
+		/* The interrupt handler reads registers of the codec. */
+		disable_irq(ctx->irq);
+		if (reset_control_assert(ctx->rst) != 0)
+			MVX_LOG_PRINT(&mvx_log_dev, MVX_LOG_ERROR, "Cannot assert the reset line.");
+		usleep_range(10, 50);
+		reset_control_deassert(ctx->rst);
+		usleep_range(10, 50);
+		enable_irq(ctx->irq);
+		if (!wait_reset(hwreg, idle))
+			MVX_LOG_PRINT(&mvx_log_dev, MVX_LOG_ERROR, "The codec stays busy after a reset.");
+	}
+
+	for (i = 0; i < MVE_JOBQUEUE_NJOBS; i++)
+		jobqueue = set_lsid_ncores(jobqueue, i, MVE_JOBQUEUE_JOB_INVALID, ctx->ncores);
+	mvx_hwreg_write(hwreg, MVX_HWREG_JOBQUEUE, jobqueue);
+	for (i = 0; i < ctx->scheduler.nlsid; i++) {
+		mvx_hwreg_write_lsid(hwreg, i, MVX_HWREG_SCHED, 0);
+		mvx_hwreg_write_lsid(hwreg, i, MVX_HWREG_ALLOC, MVE_ALLOC_FREE);
+	}
+	mvx_hwreg_write(hwreg, MVX_HWREG_CLKFORCE, 0);
+
+	return true;
+}
+
 /****************************************************************************
  * Exported functions
  ****************************************************************************/
+
+bool mvx_lsid_is_alloc(struct mvx_lsid *lsid)
+{
+	return is_alloc(lsid);
+}
 
 int mvx_lsid_construct(struct mvx_lsid *lsid, struct device *dev, struct mvx_hwreg *hwreg, unsigned int id)
 {
@@ -106,7 +196,6 @@ int mvx_lsid_map(struct mvx_lsid *lsid, struct mvx_lsid_pcb *pcb)
 	struct mvx_hwreg *hwreg = lsid->hwreg;
 	uint32_t alloc;
 	uint32_t busattr[4];
-	int ret;
 
 	/* Check that the LSID is not already allocated. */
 	if (is_alloc(lsid)) {
@@ -119,10 +208,9 @@ int mvx_lsid_map(struct mvx_lsid *lsid, struct mvx_lsid_pcb *pcb)
 	alloc = pcb->nprot == 0 ? MVE_ALLOC_PROTECTED : MVE_ALLOC_NON_PROTECTED;
 	mvx_hwreg_write_lsid(hwreg, lsid->lsid, MVX_HWREG_ALLOC, alloc);
 
-	mvx_hwreg_write_lsid(hwreg, lsid->lsid, MVX_HWREG_TERMINATE, 1);
-	do {
-		ret = mvx_hwreg_read_lsid(hwreg, lsid->lsid, MVX_HWREG_TERMINATE);
-	} while (ret != 0);
+	/* A reset frees all LSIDs. */
+	if (terminate(lsid))
+		mvx_hwreg_write_lsid(hwreg, lsid->lsid, MVX_HWREG_ALLOC, alloc);
 
 	/* Configure number of cores to use and which to cores to disable. */
 	mvx_hwreg_write_lsid(hwreg, lsid->lsid, MVX_HWREG_CTRL, pcb->ctrl);
@@ -173,6 +261,8 @@ void mvx_lsid_unmap(struct mvx_lsid *lsid, struct mvx_lsid_pcb *pcb)
 
 	if (!is_alloc(lsid)) {
 		MVX_LOG_PRINT(&mvx_log_dev, MVX_LOG_WARNING, "LSID was not allocated. lsid=%u.", lsid->lsid);
+		/* A reset may have lost an interrupt for the firmware. */
+		pcb->irqhost = 1;
 		return;
 	}
 
@@ -194,6 +284,10 @@ int mvx_lsid_jobqueue_add(struct mvx_lsid *lsid, unsigned int ncores)
 	struct mvx_hwreg *hwreg = lsid->hwreg;
 	uint32_t jobqueue;
 	int i;
+
+	/* Without an MMU setup, the cores must not run. */
+	if (!is_alloc(lsid))
+		return -EFAULT;
 
 	/* Disable scheduling. */
 	mvx_hwreg_write(hwreg, MVX_HWREG_ENABLE, 0);
@@ -236,14 +330,7 @@ void mvx_lsid_flush_mmu(struct mvx_lsid *lsid)
 
 void mvx_lsid_terminate(struct mvx_lsid *lsid)
 {
-	struct mvx_hwreg *hwreg = lsid->hwreg;
-	uint32_t ret;
-
-	mvx_hwreg_write_lsid(hwreg, lsid->lsid, MVX_HWREG_TERMINATE, 1);
-
-	do {
-		ret = mvx_hwreg_read_lsid(hwreg, lsid->lsid, MVX_HWREG_TERMINATE);
-	} while (ret != 0);
+	terminate(lsid);
 }
 
 void mvx_lsid_jobqueue_remove(struct mvx_lsid *lsid)

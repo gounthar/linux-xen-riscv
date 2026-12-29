@@ -181,6 +181,10 @@ static void sched_task(struct work_struct *ws)
 	list_for_each_entry_safe(pending, tmp, &sched->pending, pending) {
 		struct mvx_lsid *lsid;
 
+		/* A reset of the codec freed the LSID, so map it again. */
+		if (pending->lsid != NULL && sched->is_suspend == false && !mvx_lsid_is_alloc(pending->lsid))
+			unmap_session(sched, pending);
+
 		/*
 		 * This session is already mapped to LSID.
 		 * Just make sure it is scheduled.
@@ -482,13 +486,13 @@ int mvx_sched_switch_in(struct mvx_sched *sched, struct mvx_sched_session *sessi
 {
 	int ret;
 
-	MVX_LOG_PRINT(&mvx_log_dev, MVX_LOG_INFO, "%p Switch in session. jobqueue=%08x, coreslid=%08x.",
-		      mvx_if_session_to_session(session->isession), mvx_hwreg_read(sched->hwreg, MVX_HWREG_JOBQUEUE),
-		      mvx_hwreg_read(sched->hwreg, MVX_HWREG_CORELSID));
-
 	ret = mutex_lock_interruptible(&sched->mutex);
 	if (ret != 0)
 		return ret;
+
+	MVX_LOG_PRINT(&mvx_log_dev, MVX_LOG_INFO, "%p Switch in session. jobqueue=%08x, coreslid=%08x.",
+		      mvx_if_session_to_session(session->isession), mvx_hwreg_read(sched->hwreg, MVX_HWREG_JOBQUEUE),
+		      mvx_hwreg_read(sched->hwreg, MVX_HWREG_CORELSID));
 
 	if (session->in_pending) {
 		MVX_LOG_PRINT(&mvx_log_dev, MVX_LOG_VERBOSE, "Session is already in pending state.");

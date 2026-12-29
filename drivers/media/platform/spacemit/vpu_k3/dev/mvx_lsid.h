@@ -97,6 +97,14 @@ int mvx_lsid_construct(struct mvx_lsid *lsid, struct device *dev, struct mvx_hwr
 void mvx_lsid_destruct(struct mvx_lsid *lsid);
 
 /**
+ * mvx_lsid_is_alloc() - Check if the LSID is allocated in the codec.
+ * @lsid:	Pointer to LSID object.
+ *
+ * Return: false if it is free, for example after a reset of the codec.
+ */
+bool mvx_lsid_is_alloc(struct mvx_lsid *lsid);
+
+/**
  * mvx_lsid_map() - Map a session to this LSID.
  * @lsid:	Pointer to LSID object.
  * @pcb:	Process control block to be restored.
