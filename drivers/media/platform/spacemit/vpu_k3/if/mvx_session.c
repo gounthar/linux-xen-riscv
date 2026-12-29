@@ -61,6 +61,10 @@ int session_wait_flush_timeout = 2000;	  // 2s
 int session_watchdog_timeout = 30000; // 30s
 module_param(session_watchdog_timeout, int, 0660);
 
+/* How long a close waits for an answer of the firmware, which takes milliseconds. */
+static int session_close_timeout = 3000; // 3s
+module_param(session_close_timeout, int, 0660);
+
 static int fw_watchdog_timeout;
 module_param(fw_watchdog_timeout, int, 0660);
 
@@ -219,6 +223,8 @@ static bool is_stream_on(struct mvx_session *session)
  */
 static int wait_pending(struct mvx_session *session)
 {
+	/* A hung firmware must not hold up the close and the sessions behind it. */
+	unsigned int timeout_ms = session->closing ? session_close_timeout : session->watchdog_timeout * 2;
 	int ret = 0;
 	int count = 0;
 	struct timespec64 curtime;
@@ -235,7 +241,7 @@ static int wait_pending(struct mvx_session *session)
 		ret = wait_event_timeout(session->waitq,
 					 is_fw_loaded(session) == false || session->fw.msg_pending == 0 ||
 						 session->error != 0,
-					 msecs_to_jiffies(session->watchdog_timeout * 2));
+					 msecs_to_jiffies(timeout_ms));
 
 		ktime_get_boottime_ts64(&curtime);
 		timeend = curtime.tv_sec * 1000 * 1000l + curtime.tv_nsec / 1000l;

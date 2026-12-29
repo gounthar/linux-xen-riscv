@@ -316,6 +316,7 @@ struct mvx_session {
 	bool is_suspend;
 	struct list_head buffer_corrupt_queue;
 	unsigned int watchdog_timeout; // timeout value[ms] for watchdog
+	bool closing;			 /**< The file is being closed, nobody waits for the result. */
 	/*for debug. */
 	uint64_t bus_write_bytes_total;
 	uint64_t bus_read_bytes_total;

@@ -124,6 +124,8 @@ int mvx_v4l2_release(struct file *file)
 
 	mutex_lock(&vsession->mutex);
 
+	vsession->session.closing = true;
+
 	for (i = 0; i < MVX_DIR_MAX; i++)
 		if (vsession->port[i].q_set != false) {
 			vb2_queue_release(&vsession->port[i].vb2_queue);
