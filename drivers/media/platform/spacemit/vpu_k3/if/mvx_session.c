@@ -1731,7 +1731,12 @@ static void watchdog_work(struct work_struct *work)
 		/* Restart watchdog. */
 		watchdog_start(session, 3000);
 	} else {
+		/*
+		 * Release the dev session, like after an error of the firmware.
+		 * The codec is reset once no session uses it any more.
+		 */
 		send_event_error(session, -ETIME);
+		session_unregister(session);
 	}
 
 put_session:
