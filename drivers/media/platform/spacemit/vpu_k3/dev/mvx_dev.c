@@ -660,6 +660,8 @@ static struct platform_driver mvx_dev_driver = {
 		.name           = MVX_DEV_NAME,
 		.owner          = THIS_MODULE,
 		.of_match_table = mvx_dev_match_table,
+		/* An unbind doesn't wait for open files. */
+		.suppress_bind_attrs = true,
 #ifdef CONFIG_PM
 		.pm             = &mvx_dev_pm_ops
 #endif /* CONFIG_PM */
