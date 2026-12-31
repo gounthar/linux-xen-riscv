@@ -520,13 +520,27 @@ static int ufs_spacemit_runtime_resume(struct device *dev)
 }
 #endif
 
+static int ufs_spacemit_negotiate_pwr_mode(struct ufs_hba *hba,
+					   const struct ufs_pa_layer_attr *dev_max_params,
+					   struct ufs_pa_layer_attr *dev_req_params)
+{
+	struct ufs_host_params ufs_spacemit_cap;
+	int ret;
+
+	ufs_spacemit_set_dev_cap(&ufs_spacemit_cap);
+	ret = ufshcd_negotiate_pwr_params(&ufs_spacemit_cap, dev_max_params,
+					  dev_req_params);
+	if (ret)
+		dev_err(hba->dev, "Failed to negotiate power params: %d\n", ret);
+
+	return ret;
+}
+
 static int ufs_spacemit_pwr_change_notify(struct ufs_hba *hba,
-					     enum ufs_notify_change_status status,
-					     const struct ufs_pa_layer_attr *dev_max_params,
-					     struct ufs_pa_layer_attr *dev_req_params)
+					  enum ufs_notify_change_status status,
+					  struct ufs_pa_layer_attr *dev_req_params)
 {
 	struct ufs_spacemit_host *host = ufshcd_get_variant(hba);
-	struct ufs_host_params ufs_spacemit_cap;
 	int ret = 0;
 
 	if (!dev_req_params) {
@@ -536,14 +550,6 @@ static int ufs_spacemit_pwr_change_notify(struct ufs_hba *hba,
 
 	switch (status) {
 	case PRE_CHANGE:
-		ufs_spacemit_set_dev_cap(&ufs_spacemit_cap);
-		ret = ufshcd_negotiate_pwr_params(&ufs_spacemit_cap, dev_max_params,
-						  dev_req_params);
-		if (ret) {
-			dev_err(hba->dev, "Failed to negotiate power params: %d\n", ret);
-			return ret;
-		}
-
 		dev_dbg(hba->dev,
 			"Power mode config - gear_rx:%d, gear_tx:%d, lane_rx:%d, lane_tx:%d, pwr_rx:%d, pwr_tx:%d, hs_rate:%d\n",
 			dev_req_params->gear_rx, dev_req_params->gear_tx, dev_req_params->lane_rx,
@@ -1204,6 +1210,7 @@ static const struct ufs_hba_variant_ops ufs_hba_spacemit_vops = {
 	.name = "lark_ufs",
 	.init = ufs_spacemit_init,
 	.link_startup_notify = ufs_spacemit_link_startup_notify,
+	.negotiate_pwr_mode = ufs_spacemit_negotiate_pwr_mode,
 	.pwr_change_notify = ufs_spacemit_pwr_change_notify,
 	.setup_clocks = ufs_spacemit_setup_clocks,
 	.setup_xfer_req = ufs_spacemit_setup_xfer_req,
