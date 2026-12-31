@@ -1165,9 +1165,6 @@ static int k1_pcie_probe(struct platform_device *pdev)
 	pcie_iommu_bypass_setup(k1);
 
 	irq = platform_get_irq_byname_optional(pdev, "pcie_irq");
-	if (irq > 0)
-		pp->use_linkup_irq = true;
-
 	if (device_property_read_bool(dev, "wakeup-source"))
 		k1->wakeup_irq = platform_get_irq_byname_optional(pdev, "wakeup");
 
