@@ -513,6 +513,10 @@ int uvcg_video_enable(struct uvc_video *video, int enable)
 		return 0;
 	}
 
+	/* Set while the host has selected the streaming alternate setting. */
+	if (!video->ep->desc)
+		return -ENODEV;
+
 	if ((ret = uvcg_queue_enable(&video->queue, 1)) < 0)
 		return ret;
 

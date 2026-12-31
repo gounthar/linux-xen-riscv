@@ -961,6 +961,7 @@ static int mmp_pdma_terminate_all(struct dma_chan *dchan)
 	return 0;
 }
 
+/* Called with chan->desc_lock held */
 static unsigned int mmp_pdma_residue(struct mmp_pdma_chan *chan,
 				     dma_cookie_t cookie)
 {
