@@ -2289,5 +2289,6 @@ static struct platform_driver k3_ccu_driver = {
 };
 module_platform_driver(k3_ccu_driver);
 
+MODULE_IMPORT_NS("CLK_SPACEMIT");
 MODULE_DESCRIPTION("SpacemiT K3 CCU driver");
 MODULE_LICENSE("GPL");
